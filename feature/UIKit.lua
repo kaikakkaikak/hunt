@@ -474,7 +474,9 @@ return {
                 Parent = Frame,
             })
 
-            Kit.Line(Sidebar, UDim2.new(1, -1, 0, 0), UDim2.new(0, 1, 1, 0))
+            --// The border is on Frame, not in Sidebar: the tab list would lay
+            --// it out as a full-height row and push the tabs out.
+            Kit.Line(Frame, UDim2.fromOffset(SidebarWidth - 1, HEADER_HEIGHT), UDim2.new(0, 1, 1, -HEADER_HEIGHT))
             Create("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Parent = Sidebar })
             Create("UIPadding", { PaddingTop = UDim.new(0, 8), Parent = Sidebar })
 
