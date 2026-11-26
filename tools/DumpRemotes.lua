@@ -1,17 +1,86 @@
 -- Logs the game's bot / dungeon remotes: where each one is, what the server
 -- sends on it (OnClientEvent) and, when the executor has hookmetamethod, what
 -- the game's own scripts send (FireServer / InvokeServer) with every argument.
+--
+-- Entering a dungeon moves to another server and clears the console, so every
+-- line also goes to LOG_FILE (in the executor's workspace folder), and the
+-- tool queues itself with queue_on_teleport to keep logging on the next
+-- server, appending to the same file.
+--
 -- Run it, then by hand: press the game's auto button on and off, the buff
--- button, enter a dungeon and answer its prompt. Send the whole output.
--- Run it again to stop the old copy's logging.
+-- button, enter a dungeon and answer its prompt, finish or leave it. Then send
+-- LOG_FILE. Running it by hand again starts a new file.
 local NAMES = { "BotState", "BotAutoState", "BotAutoBuff", "DungeonAction", "DungeonPrompt" }
 local MAX_DEPTH = 4
+local FOLDER = "autoHunt"
+local LOG_FILE = FOLDER .. "/remotes.log"
+local LOCAL_SOURCE = FOLDER .. "/tools/DumpRemotes.lua"
+local REMOTE_SOURCE = "https://raw.githubusercontent.com/kaikakkaikak/hunt/refs/heads/master/tools/DumpRemotes.lua"
+--// The next server's game can take a while to build its remotes.
+local FIND_WAIT = 10
 
 local Env = (getgenv and getgenv()) or _G
+local Resumed = Env.DumpRemotesResume == true
+Env.DumpRemotesResume = nil
 
 if Env.__DumpRemotesStop then
     Env.__DumpRemotesStop()
 end
+
+------------------------------------------------------------------------
+--// The log file
+------------------------------------------------------------------------
+
+local CanWrite = type(writefile) == "function"
+
+local function Append(Line)
+    if not CanWrite then
+        return
+    end
+
+    pcall(function()
+        if type(appendfile) == "function" and type(isfile) == "function" and isfile(LOG_FILE) then
+            appendfile(LOG_FILE, Line .. "\n")
+        elseif type(readfile) == "function" and type(isfile) == "function" and isfile(LOG_FILE) then
+            writefile(LOG_FILE, readfile(LOG_FILE) .. Line .. "\n")
+        else
+            writefile(LOG_FILE, Line .. "\n")
+        end
+    end)
+end
+
+local function Log(Line)
+    Line = "[DumpRemotes] " .. Line
+    print(Line)
+    Append(Line)
+end
+
+if CanWrite then
+    pcall(function()
+        if type(makefolder) == "function" and type(isfolder) == "function" and not isfolder(FOLDER) then
+            makefolder(FOLDER)
+        end
+
+        if not Resumed then
+            writefile(LOG_FILE, "")
+        end
+    end)
+end
+
+if not game:IsLoaded() then
+    game.Loaded:Wait()
+end
+
+Log(string.rep("=", 60))
+Log(string.format("Server  PlaceId=%s  JobId=%s  %s", tostring(game.PlaceId), game.JobId, Resumed and "(after teleport)" or "(started by hand)"))
+
+if not CanWrite then
+    Log("No writefile: the log is only in the console and is lost on teleport")
+end
+
+------------------------------------------------------------------------
+--// Showing arguments
+------------------------------------------------------------------------
 
 local Wanted = {}
 
@@ -48,53 +117,132 @@ local function Show(Value, Depth)
 end
 
 local function ShowArgs(...)
-    local Count = select("#", ...)
     local Parts = {}
 
-    for Index = 1, Count do
+    for Index = 1, select("#", ...) do
         table.insert(Parts, Show((select(Index, ...))))
     end
 
     return "(" .. table.concat(Parts, ", ") .. ")"
 end
 
+------------------------------------------------------------------------
+--// Listening
+------------------------------------------------------------------------
+
 local Connections = {}
+local Watched = {}
 local Running = true
 
-print("[DumpRemotes] ---- remotes found ----")
+local function IsRemote(Object)
+    return Object:IsA("RemoteEvent") or Object:IsA("RemoteFunction") or Object:IsA("UnreliableRemoteEvent")
+end
 
-for _, Object in ipairs(game:GetDescendants()) do
-    if Wanted[Object.Name] and (Object:IsA("RemoteEvent") or Object:IsA("RemoteFunction") or Object:IsA("UnreliableRemoteEvent")) then
-        print(string.format("[DumpRemotes] %s  %s", Object.ClassName, Object:GetFullName()))
+local function Watch(Object)
+    if Watched[Object] or not Wanted[Object.Name] or not IsRemote(Object) then
+        return
+    end
 
-        if Object:IsA("RemoteEvent") or Object:IsA("UnreliableRemoteEvent") then
-            table.insert(Connections, Object.OnClientEvent:Connect(function(...)
-                print(string.format("[DumpRemotes] %.2f  SERVER -> %s%s", os.clock(), Object.Name, ShowArgs(...)))
-            end))
-        end
+    Watched[Object] = true
+    Log(string.format("Found %s  %s", Object.ClassName, Object:GetFullName()))
+
+    if not Object:IsA("RemoteFunction") then
+        table.insert(Connections, Object.OnClientEvent:Connect(function(...)
+            Log(string.format("%.2f  SERVER -> %s%s", os.clock(), Object.Name, ShowArgs(...)))
+        end))
     end
 end
 
-if hookmetamethod and getnamecallmethod then
+for _, Object in ipairs(game:GetDescendants()) do
+    Watch(Object)
+end
+
+--// Remotes the game makes later (a dungeon's, built after it loads).
+table.insert(Connections, game.DescendantAdded:Connect(function(Object)
+    if Running then
+        Watch(Object)
+    end
+end))
+
+task.delay(FIND_WAIT, function()
+    for _, Name in ipairs(NAMES) do
+        local Seen = false
+
+        for Object in pairs(Watched) do
+            Seen = Seen or Object.Name == Name
+        end
+
+        if not Seen and Running then
+            Log("Not on this server: " .. Name)
+        end
+    end
+end)
+
+--// One hook per game session: it outlives a stopped copy, so it only
+--// logs through whichever copy is running now (Env.__DumpRemotesLog).
+Env.__DumpRemotesLog = function(Remote, Method, ...)
+    Log(string.format("%.2f  CLIENT -> %s:%s%s", os.clock(), Remote.Name, Method, ShowArgs(...)))
+end
+
+if Env.__DumpRemotesHooked then
+    Log("Logging the game's own FireServer / InvokeServer calls too")
+elseif type(hookmetamethod) == "function" and type(getnamecallmethod) == "function" then
     local Original
     Original = hookmetamethod(game, "__namecall", function(Self, ...)
-        if Running and typeof(Self) == "Instance" and Wanted[Self.Name] then
-            local Method = getnamecallmethod()
+        local Method = getnamecallmethod()
 
-            if Method == "FireServer" or Method == "InvokeServer" then
-                print(string.format("[DumpRemotes] %.2f  CLIENT -> %s:%s%s", os.clock(), Self.Name, Method, ShowArgs(...)))
-            end
+        if (Method == "FireServer" or Method == "InvokeServer")
+            and typeof(Self) == "Instance" and Wanted[Self.Name] and Env.__DumpRemotesLog then
+            pcall(Env.__DumpRemotesLog, Self, Method, ...)
         end
 
         return Original(Self, ...)
     end)
-    print("[DumpRemotes] Logging the game's own FireServer / InvokeServer calls too")
+    Env.__DumpRemotesHooked = true
+    Log("Logging the game's own FireServer / InvokeServer calls too")
 else
-    print("[DumpRemotes] No hookmetamethod: only what the server sends is logged")
+    Log("No hookmetamethod: only what the server sends is logged")
+end
+
+------------------------------------------------------------------------
+--// Following teleports
+------------------------------------------------------------------------
+
+local function GetQueueFunction()
+    return (type(queue_on_teleport) == "function" and queue_on_teleport)
+        or (type(queueonteleport) == "function" and queueonteleport)
+        or (type(syn) == "table" and syn.queue_on_teleport)
+        or (type(fluxus) == "table" and fluxus.queue_on_teleport)
+        or nil
+end
+
+--// The next server reads this tool from the workspace folder if it is
+--// there, from GitHub otherwise.
+local RELOAD = string.format([[
+getgenv().DumpRemotesResume = true
+local Source = (isfile and isfile(%q)) and readfile(%q) or game:HttpGet(%q, true)
+loadstring(Source)()
+]], LOCAL_SOURCE, LOCAL_SOURCE, REMOTE_SOURCE)
+
+local Queue = GetQueueFunction()
+
+if Queue and pcall(Queue, RELOAD) then
+    Log("Queued to keep logging after a teleport")
+else
+    Log("No queue_on_teleport: run this again by hand on the next server")
+end
+
+local LocalPlayer = game:GetService("Players").LocalPlayer
+
+if LocalPlayer then
+    table.insert(Connections, LocalPlayer.OnTeleport:Connect(function(State, PlaceId)
+        Log(string.format("Teleport %s  to PlaceId=%s", tostring(State), tostring(PlaceId)))
+    end))
 end
 
 Env.__DumpRemotesStop = function()
     Running = false
+    Env.__DumpRemotesLog = nil
 
     for _, Connection in ipairs(Connections) do
         Connection:Disconnect()
@@ -103,4 +251,4 @@ Env.__DumpRemotesStop = function()
     print("[DumpRemotes] Stopped")
 end
 
-print("[DumpRemotes] ---- now press auto on/off, buff, enter a dungeon ----")
+Log("Now press auto on/off, buff, enter a dungeon and answer its prompt")
