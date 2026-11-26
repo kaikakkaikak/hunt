@@ -326,6 +326,8 @@ return {
                 AutomaticCanvasSize = Enum.AutomaticSize.Y,
                 ScrollBarThickness = 3,
                 ScrollBarImageColor3 = THEME.AccentDark,
+                ScrollingDirection = Enum.ScrollingDirection.Y,
+                VerticalScrollBarInset = Enum.ScrollBarInset.ScrollBar,
                 BackgroundTransparency = 1,
                 BorderSizePixel = 0,
                 LayoutOrder = Order or 0,
@@ -333,8 +335,32 @@ return {
             })
 
             Create("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder, Parent = List })
-            Create("UIPadding", { PaddingRight = UDim.new(0, 6), Parent = List })
+            --// Room for the rows' 1px borders, drawn outside them.
+            Create("UIPadding", {
+                PaddingLeft = UDim.new(0, 1), PaddingRight = UDim.new(0, 4),
+                PaddingTop = UDim.new(0, 1), PaddingBottom = UDim.new(0, 1),
+                Parent = List,
+            })
             return List
+        end
+
+        --// The UIScale on Object and its ancestors, multiplied: how much
+        --// larger it is on screen than its Size says.
+        function Kit.ScaleOf(Object)
+            local Factor = 1
+            local Node = Object
+
+            while Node do
+                local Scale = Node:FindFirstChildOfClass("UIScale")
+
+                if Scale then
+                    Factor *= Scale.Scale
+                end
+
+                Node = Node.Parent
+            end
+
+            return Factor > 0 and Factor or 1
         end
 
         --// ◇ TITLE / subtitle, then Holder for the rows.
@@ -398,15 +424,17 @@ return {
 
             Create("UIListLayout", { Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder, Parent = Holder })
             Create("UIPadding", {
-                PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8),
+                PaddingLeft = UDim.new(0, 9), PaddingRight = UDim.new(0, 10),
                 PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 9),
                 Parent = Holder,
             })
 
             --// Sized from the rows, not AutomaticSize: the corner marks are
             --// sized by scale and would make it measure itself.
+            --// AbsoluteSize is after the window's UIScale and Size before
+            --// it, so the rows' height is scaled back first.
             local function Fit()
-                Frame.Size = UDim2.new(1, 0, 0, SECTION_HEADER + Holder.AbsoluteSize.Y)
+                Frame.Size = UDim2.new(1, 0, 0, SECTION_HEADER + Holder.AbsoluteSize.Y / Kit.ScaleOf(Frame))
             end
 
             Lifetime.Connect(Holder:GetPropertyChangedSignal("AbsoluteSize"), Fit)
@@ -533,13 +561,14 @@ return {
                 ScrollBarThickness = 3,
                 ScrollBarImageColor3 = THEME.AccentDark,
                 ScrollingDirection = Enum.ScrollingDirection.Y,
+                VerticalScrollBarInset = Enum.ScrollBarInset.ScrollBar,
                 BackgroundTransparency = 1,
                 BorderSizePixel = 0,
                 Parent = Frame,
             })
 
             Create("UIPadding", {
-                PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 12),
+                PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10),
                 PaddingTop = UDim.new(0, 10), PaddingBottom = UDim.new(0, 10),
                 Parent = Content,
             })
