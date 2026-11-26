@@ -4,7 +4,7 @@
 
 --// Bump on every push: shown on load and in the window title, so an old
 --// copy (cache, local files) is easy to spot.
-local VERSION = "0.22.5"
+local VERSION = "0.22.6"
 local TITLE = "AUTO HUNT v" .. VERSION
 
 --// Where features are read from: GitHub by default. Set
@@ -28,6 +28,7 @@ local MODULES = {
     "feature/Config.lua",
     --// Early, so the console panel has the load's output too.
     "feature/Console.lua",
+    "feature/RemoteLog.lua",
     "feature/Settings.lua",
     "feature/GuiClick.lua",
     "feature/ServerMemory.lua",
@@ -287,6 +288,11 @@ elseif COMMIT_SHA then
     Context.ReloadSource = string.format("getgenv().AutoHuntCommit = %q\nloadstring(game:HttpGet(%q))()", COMMIT_SHA, BASE .. "init.lua")
 elseif BASE ~= "" then
     Context.ReloadSource = string.format("loadstring(game:HttpGet(%q))()", BASE .. "init.lua")
+end
+
+--// Any file of the repo (e.g. a tool), read the way the features are.
+function Context.ReadFile(Path)
+    return readLocal(Path) or fetchRemote(Path)
 end
 
 print("[AutoHunt] Loading " .. TITLE .. (readLocal("init.lua") and " from local files" or " from GitHub"))

@@ -9,7 +9,7 @@
 --
 -- Run it, then by hand: press the game's auto button on and off, the buff
 -- button, enter a dungeon and answer its prompt, finish or leave it. Then send
--- LOG_FILE. Running it by hand again starts a new file.
+-- LOG_FILE (each run adds to it, under a header naming the server).
 local NAMES = { "BotState", "BotAutoState", "BotAutoBuff", "DungeonAction", "DungeonPrompt" }
 local MAX_DEPTH = 4
 local FOLDER = "autoHunt"
@@ -18,6 +18,7 @@ local LOCAL_SOURCE = FOLDER .. "/tools/DumpRemotes.lua"
 local REMOTE_SOURCE = "https://raw.githubusercontent.com/kaikakkaikak/hunt/refs/heads/master/tools/DumpRemotes.lua"
 --// The next server's game can take a while to build its remotes.
 local FIND_WAIT = 10
+local MAX_LOG_BYTES = 300000
 
 local Env = (getgenv and getgenv()) or _G
 local Resumed = Env.DumpRemotesResume == true
@@ -61,7 +62,10 @@ if CanWrite then
             makefolder(FOLDER)
         end
 
-        if not Resumed then
+        --// Kept across runs (AutoHunt runs this on every server too), so
+        --// it is only started over once it grows past MAX_LOG_BYTES.
+        if type(readfile) == "function" and type(isfile) == "function" and isfile(LOG_FILE)
+            and #readfile(LOG_FILE) > MAX_LOG_BYTES then
             writefile(LOG_FILE, "")
         end
     end)
