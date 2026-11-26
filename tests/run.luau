@@ -995,6 +995,18 @@ Test("popup and line names count as one card", function()
     Equal(CardCore.CardName("Whitefang Sabertooth Card"), "Whitefang Sabertooth", "line name")
 end)
 
+Test("others' cards are counted per player and card in a new list", function()
+    local Start = {}
+    local Others = CardCore.AddOther(CardCore.AddOther(CardCore.AddOther(Start, "A", "Golem"), "B", "Golem"), "A", "Golem")
+
+    Equal(#Start, 0, "the old list is unchanged")
+    Equal(#Others, 2, "two players")
+    Equal(Others[1].Owner, "A", "first seen first")
+    Equal(Others[1].Count, 2, "a's golems")
+    Equal(Others[2].Count, 1, "b's golem")
+    Equal(#CardCore.AddOther(Others, "A", "Hound"), 3, "another card is its own row")
+end)
+
 print(string.format("%d passed, %d failed", Passed, Failed))
 
 if Failed > 0 then

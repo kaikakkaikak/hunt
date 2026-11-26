@@ -4,6 +4,8 @@
 --   * in the dungeon: a line "Cards dropped for <player> · <card> Card",
 --     which may name another player (only ours count).
 -- A card's name is kept without a trailing " Card", so both count as one.
+-- Cards the line names for other players are tagged too (who got what, how
+-- many), for this server only: kept in memory, gone after a hop.
 -- For each card of ours it:
 --   * counts it, per card, kept across hops like the kills;
 --   * shows a notification;
@@ -127,6 +129,28 @@ function Core.IsOwner(Owner, Names)
     return false
 end
 
+--// Others' cards ({ Owner, Card, Count } in the order first seen) with
+--// one more for Owner's Card, as a new list.
+function Core.AddOther(Others, Owner, Card)
+    local Copy = {}
+    local Found = false
+
+    for _, Entry in ipairs(Others) do
+        if Entry.Owner == Owner and Entry.Card == Card then
+            Found = true
+            table.insert(Copy, { Owner = Owner, Card = Card, Count = Entry.Count + 1 })
+        else
+            table.insert(Copy, Entry)
+        end
+    end
+
+    if not Found then
+        table.insert(Copy, { Owner = Owner, Card = Card, Count = 1 })
+    end
+
+    return Copy
+end
+
 --// Counts (card -> count) with one more for Card, as a new table.
 function Core.AddCard(Cards, Card)
     local Copy = table.clone(Cards)
@@ -155,7 +179,14 @@ return {
         local Data = Settings.Data
         local PlayerGui = Player:WaitForChild("PlayerGui")
 
-        local CardTag = { Name = "CardTag", Core = Core }
+        local CardTag = {
+            Name = "CardTag",
+            Core = Core,
+            --// Others' cards this server: { Owner, Card, Count }. Not saved.
+            Others = {},
+            --// Goes up on every change to Others, for the UI.
+            OthersVersion = 0,
+        }
 
         --// Every text label (its text may be set later) -> true.
         local Labels = setmetatable({}, { __mode = "k" })
@@ -328,7 +359,9 @@ return {
             elseif Core.IsOwner(Owner, { Player.Name, Player.DisplayName }) then
                 OnCard(Card)
             else
-                print(string.format("[Card] %s dropped for %s", Card, Owner))
+                CardTag.Others = Core.AddOther(CardTag.Others, Owner, Card)
+                CardTag.OthersVersion += 1
+                print(string.format("[Card] %s got %s", Owner, Card))
             end
         end
 

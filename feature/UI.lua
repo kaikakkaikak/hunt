@@ -10,7 +10,8 @@
 --            pillar (stand there and press SET); the waypoint route (ADD
 --            WAYPOINT HERE, each with its wait / jump, reorder, remove) that
 --            scenarios read from DungeonWaypoints;
---   CARDS    the cards got (CardTag), per card, and Stop On Card.
+--   CARDS    the cards got (CardTag), per card, and Stop On Card; and the
+--            cards other players got in this server (not saved).
 --
 -- "-" shrinks it to a bar with only the selected boss (or the dungeon's
 -- status), its kills and Play / Stop ("+" opens it again); the choice is
@@ -127,6 +128,18 @@ return {
         })
 
         Create("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Parent = CardList })
+
+        local OthersSection = Kit.Section(Cards.Page, "Others", "this server only  /  not saved", 2)
+        local OthersTotal = Kit.Stat(OthersSection.Holder, "Total", 1)
+        local OthersList = Create("Frame", {
+            Size = UDim2.new(1, 0, 0, 0),
+            AutomaticSize = Enum.AutomaticSize.Y,
+            BackgroundTransparency = 1,
+            LayoutOrder = 2,
+            Parent = OthersSection.Holder,
+        })
+
+        Create("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Parent = OthersList })
 
         ------------------------------------------------------------------------
         --// Compact bar: boss (or dungeon), kills, Play / Stop
@@ -303,6 +316,32 @@ return {
             for Index, Name in ipairs(Names) do
                 Kit.Stat(CardList, Name, Index).Text = "x" .. Data.Cards[Name]
             end
+        end
+
+        --// Others' cards: player -> card xN, rebuilt when they change.
+        local OthersVersion
+
+        local function PaintOthers()
+            if OthersVersion == CardTag.OthersVersion then
+                return
+            end
+
+            OthersVersion = CardTag.OthersVersion
+
+            for _, Child in ipairs(OthersList:GetChildren()) do
+                if Child:IsA("Frame") then
+                    Child:Destroy()
+                end
+            end
+
+            local Total = 0
+
+            for Index, Entry in ipairs(CardTag.Others) do
+                Total += Entry.Count
+                Kit.Stat(OthersList, Entry.Owner, Index).Text = string.format("%s  x%d", Entry.Card, Entry.Count)
+            end
+
+            OthersTotal.Text = tostring(Total)
         end
 
         ------------------------------------------------------------------------
@@ -519,6 +558,7 @@ return {
         PaintControls()
         PaintWaypoints()
         PaintCards()
+        PaintOthers()
         Window.Select(Window.Tabs[Data.Tab] and Data.Tab or "hunt")
         ApplySize()
 
@@ -532,6 +572,7 @@ return {
                 PaintControls()
                 PaintWaypoints()
                 PaintCards()
+                PaintOthers()
                 task.wait(STATUS_REFRESH)
             end
         end)
