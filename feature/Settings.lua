@@ -68,7 +68,12 @@ return {
                 --// (cleaned by DungeonWaypoints), and its markers shown.
                 DungeonWaypoints = {},
                 DungeonWaypointMarkers = true,
-                --// The UI page open: "hunt" or "dungeon".
+                --// Card name -> how many were got, the last one, and
+                --// whether getting one stops the hunt / dungeon.
+                Cards = {},
+                LastCard = nil,
+                StopOnCard = true,
+                --// The UI tab open: "hunt", "dungeon" or "cards".
                 Tab = "hunt",
             },
         }
@@ -114,7 +119,7 @@ return {
                 Data.DungeonWaypoints = Saved.DungeonWaypoints
             end
 
-            for _, Key in ipairs({ "Dungeon", "DungeonRooms", "DungeonLoot", "DungeonDodge", "DungeonSafeZone", "DungeonBackstab", "DungeonWaypointMarkers" }) do
+            for _, Key in ipairs({ "Dungeon", "DungeonRooms", "DungeonLoot", "DungeonDodge", "DungeonSafeZone", "DungeonBackstab", "DungeonWaypointMarkers", "StopOnCard" }) do
                 if type(Saved[Key]) == "boolean" then
                     Data[Key] = Saved[Key]
                 end
@@ -134,8 +139,16 @@ return {
                 Data.DungeonPoints = Points
             end
 
-            if Saved.Tab == "hunt" or Saved.Tab == "dungeon" then
+            if Saved.Tab == "hunt" or Saved.Tab == "dungeon" or Saved.Tab == "cards" then
                 Data.Tab = Saved.Tab
+            end
+
+            if Saved.Cards ~= nil then
+                Data.Cards = Core.CleanKills(Saved.Cards)
+            end
+
+            if type(Saved.LastCard) == "string" then
+                Data.LastCard = Saved.LastCard
             end
 
             if Saved.Kills ~= nil then

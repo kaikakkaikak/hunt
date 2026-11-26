@@ -83,6 +83,14 @@ return {
             --// Our character moving this far (X and Z) counts as the auto working.
             AUTO_ACTIVE_MOVE = 3,
 
+            --// Card popup: found by this text on it (case-insensitive).
+            CARD_POPUP_MARKER = "dropped by",
+            --// The dungeon's card line: "Cards dropped for <player> · <card>".
+            CARD_LINE_MARKER = "dropped for",
+            --// After a kill, wait this long for the card popup before
+            --// hopping: a card stops the hunt (Stop On Card) and the hop.
+            CARD_WAIT_AFTER_KILL = 3,
+
             --// After joining a server, wait this long for the map and bosses
             --// to load before the first scan.
             JOIN_SETTLE_SECONDS = 6,

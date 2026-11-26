@@ -1,5 +1,5 @@
--- Widgets holds what the windows share: colours, making instances, a
--- rounded button, the ScreenGui parent and dragging a window by a handle
+-- Widgets holds what the windows share: colours (blue-black), making
+-- instances, a bordered button, the ScreenGui parent and dragging a window by a handle
 -- (mouse or touch).
 return {
     Name = "Widgets",
@@ -13,13 +13,32 @@ return {
         local Widgets = {
             Name = "Widgets",
             ROW_HEIGHT = 26,
+            --// Blue-black, after Automated-Industry-Complex's look. The
+            --// first six keys are what every window used before; THEME has
+            --// the rest (UIKit).
             COLOR = {
-                Window = Color3.fromRGB(24, 24, 28),
-                Row = Color3.fromRGB(38, 38, 44),
-                On = Color3.fromRGB(46, 160, 90),
-                Off = Color3.fromRGB(170, 60, 60),
-                Text = Color3.fromRGB(235, 235, 235),
-                Dim = Color3.fromRGB(150, 150, 160),
+                Window = Color3.fromRGB(10, 13, 22),
+                Row = Color3.fromRGB(20, 27, 42),
+                On = Color3.fromRGB(56, 152, 255),
+                Off = Color3.fromRGB(222, 78, 92),
+                Text = Color3.fromRGB(228, 236, 248),
+                Dim = Color3.fromRGB(120, 138, 166),
+            },
+            THEME = {
+                Background = Color3.fromRGB(8, 11, 18),
+                BackgroundLight = Color3.fromRGB(12, 16, 27),
+                Panel = Color3.fromRGB(14, 19, 31),
+                PanelLight = Color3.fromRGB(24, 32, 50),
+                Element = Color3.fromRGB(18, 24, 39),
+                ElementHover = Color3.fromRGB(27, 36, 57),
+                Text = Color3.fromRGB(228, 236, 248),
+                TextSecondary = Color3.fromRGB(160, 176, 202),
+                TextMuted = Color3.fromRGB(98, 114, 142),
+                Accent = Color3.fromRGB(56, 152, 255),
+                AccentDark = Color3.fromRGB(24, 70, 132),
+                Border = Color3.fromRGB(50, 68, 100),
+                BorderDim = Color3.fromRGB(30, 41, 62),
+                Danger = Color3.fromRGB(222, 78, 92),
             },
         }
 
@@ -48,8 +67,18 @@ return {
             return Object
         end
 
-        function Widgets.Corner(Parent)
-            Widgets.Create("UICorner", { CornerRadius = UDim.new(0, 6), Parent = Parent })
+        function Widgets.Corner(Parent, Radius)
+            Widgets.Create("UICorner", { CornerRadius = UDim.new(0, Radius or 3), Parent = Parent })
+        end
+
+        function Widgets.Stroke(Parent, Color, Transparency)
+            return Widgets.Create("UIStroke", {
+                Color = Color or Widgets.THEME.BorderDim,
+                Transparency = Transparency or 0,
+                Thickness = 1,
+                ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+                Parent = Parent,
+            })
         end
 
         function Widgets.Padding(Parent, Pixels)
@@ -74,6 +103,7 @@ return {
             })
 
             Widgets.Corner(Button)
+            Widgets.Stroke(Button)
             return Button
         end
 

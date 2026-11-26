@@ -503,6 +503,21 @@ return {
             return false
         end
 
+        --// After a kill: hop, once the card popup has had time to show.
+        --// A card (CardTag, Stop On Card) stops the hunt, and the hop.
+        local function HopAfterKill()
+            if not (IsActive() and Data.HopAfterKill) then
+                return
+            end
+
+            SetStatus("KILLED  //  WAITING FOR A CARD")
+            task.wait(Config.CARD_WAIT_AFTER_KILL)
+
+            if IsActive() then
+                Hop("KILLED")
+            end
+        end
+
         --// At the zone: fight the boss when it is here or spawns soon,
         --// otherwise hop. Campers make the next server come sooner.
         local function HuntAtZone(Zone)
@@ -520,9 +535,7 @@ return {
             if Boss then
                 Fight(Boss)
 
-                if IsActive() and Data.HopAfterKill then
-                    Hop("KILLED")
-                end
+                HopAfterKill()
 
                 return
             end
@@ -548,9 +561,7 @@ return {
             if Boss then
                 Fight(Boss)
 
-                if IsActive() and Data.HopAfterKill then
-                    Hop("KILLED")
-                end
+                HopAfterKill()
             else
                 Hop(Reason, Detail)
             end

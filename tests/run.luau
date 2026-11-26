@@ -25,6 +25,7 @@ local RoomCore = LoadSpec("feature/DungeonRooms.lua").Core
 local EndCore = LoadSpec("feature/DungeonEnd.lua").Core
 local PointCore = LoadSpec("feature/DungeonPoints.lua").Core
 local WaypointCore = LoadSpec("feature/DungeonWaypoints.lua").Core
+local CardCore = LoadSpec("feature/CardTag.lua").Core
 
 local Passed, Failed = 0, 0
 
@@ -914,6 +915,84 @@ Test("a route is printed as Lua source", function()
 
     Equal(Parsed[1].Z, 3, "z")
     Equal(Parsed[1].Jump, false, "jump")
+end)
+
+------------------------------------------------------------------------
+--// CardTag.Core
+------------------------------------------------------------------------
+
+local POPUP = {
+    "Whitefang Sabertooth",
+    "DROPPED BY",
+    "Romitess",
+    "ATK +25 - MATK +25",
+    "AGI +7 - DEX +5",
+    "Attack Speed +8%",
+    "Move Speed +6%",
+}
+
+Test("the card is read from the popup", function()
+    Equal(CardCore.ReadPopup(POPUP, { "Romitess", "Romi" }, Cfg.CARD_POPUP_MARKER), "Whitefang Sabertooth", "card")
+end)
+
+Test("our name above the card is not the card", function()
+    local Texts = { "Romitess", "Whitefang Sabertooth", "Dropped by", "ATK +25" }
+    Equal(CardCore.ReadPopup(Texts, { "Romitess" }, Cfg.CARD_POPUP_MARKER), "Whitefang Sabertooth", "card")
+end)
+
+Test("rich text and a one-label marker are read", function()
+    local Texts = { "<b>Tempest  Dragon King</b>", "DROPPED BY Romitess", "ATK +1" }
+    Equal(CardCore.ReadPopup(Texts, { "Romitess" }, Cfg.CARD_POPUP_MARKER), "Tempest Dragon King", "card")
+end)
+
+Test("no marker: not a card popup", function()
+    Equal(CardCore.ReadPopup({ "Sword", "ATK +5" }, {}, Cfg.CARD_POPUP_MARKER), nil, "stats panel")
+    Equal(CardCore.ReadPopup({ "DROPPED BY", "+5" }, {}, Cfg.CARD_POPUP_MARKER), nil, "no name")
+end)
+
+Test("cards are counted per card in a new table", function()
+    local Start = { A = 1 }
+    local Cards = CardCore.AddCard(CardCore.AddCard(Start, "A"), "B")
+
+    Equal(Cards.A, 2, "a")
+    Equal(Cards.B, 1, "b")
+    Equal(Start.A, 1, "the old table is unchanged")
+end)
+
+Test("the dungeon card line is read", function()
+    local Owner, Card = CardCore.ReadDropLine("Cards dropped for Tonnakub1988 · Spiked Stone Golem Card", Cfg.CARD_LINE_MARKER)
+
+    Equal(Owner, "Tonnakub1988", "owner")
+    Equal(Card, "Spiked Stone Golem", "card without Card")
+end)
+
+Test("the dungeon line is read through rich text and other separators", function()
+    local Owner, Card = CardCore.ReadDropLine('Cards dropped for Tonnakub1988 · <font color="#ffcc00">Spiked Stone Golem Card</font>', Cfg.CARD_LINE_MARKER)
+    Equal(Owner, "Tonnakub1988", "rich owner")
+    Equal(Card, "Spiked Stone Golem", "rich card")
+
+    Owner, Card = CardCore.ReadDropLine("Card dropped for Someone - Bone Hound Card", Cfg.CARD_LINE_MARKER)
+    Equal(Owner, "Someone", "dash owner")
+    Equal(Card, "Bone Hound", "dash card")
+
+    Owner, Card = CardCore.ReadDropLine("Cards dropped for Someone Bone Hound Card", Cfg.CARD_LINE_MARKER)
+    Equal(Owner, "Someone", "no separator owner")
+    Equal(Card, "Bone Hound", "no separator card")
+end)
+
+Test("other text is not a card line", function()
+    Equal(CardCore.ReadDropLine("Weak", Cfg.CARD_LINE_MARKER), nil, "no marker")
+    Equal(CardCore.ReadDropLine("Cards dropped for ·", Cfg.CARD_LINE_MARKER), nil, "empty")
+end)
+
+Test("only our name owns a line's card", function()
+    Equal(CardCore.IsOwner("tonnakub1988", { "Tonnakub1988", "Tonna" }), true, "any case")
+    Equal(CardCore.IsOwner("Someone", { "Tonnakub1988", "Tonna" }), false, "another player")
+end)
+
+Test("popup and line names count as one card", function()
+    Equal(CardCore.CardName("Whitefang Sabertooth"), "Whitefang Sabertooth", "popup name")
+    Equal(CardCore.CardName("Whitefang Sabertooth Card"), "Whitefang Sabertooth", "line name")
 end)
 
 print(string.format("%d passed, %d failed", Passed, Failed))

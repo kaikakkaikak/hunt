@@ -4,7 +4,7 @@
 
 --// Bump on every push: shown on load and in the window title, so an old
 --// copy (cache, local files) is easy to spot.
-local VERSION = "0.20.0"
+local VERSION = "0.21.0"
 local TITLE = "AUTO HUNT v" .. VERSION
 
 --// Where features are read from: GitHub by default. Set
@@ -49,7 +49,9 @@ local MODULES = {
     "feature/DungeonWaypoints.lua",
     "feature/DungeonDodge.lua",
     "feature/AutoDungeon.lua",
+    "feature/CardTag.lua",
     "feature/Widgets.lua",
+    "feature/UIKit.lua",
     "feature/ConsolePanel.lua",
     "feature/UI.lua",
 }

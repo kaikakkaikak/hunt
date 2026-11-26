@@ -1,22 +1,23 @@
--- UI is a small draggable window with a nav bar on top to switch between
--- two pages (the pick is saved):
---   HUNT     pick the boss to hunt (each with its kills), Hop After Kill,
---            Start / Stop and Hop Now;
---   DUNGEON  Start / Stop the auto dungeon, and whether it checks the rooms
---            (flies into each so its monsters spawn), collects the boxes,
---            dodges the boss's skills, flies into its green safe zone and
---            hits the boss from behind; and the miniboss / boss points it
---            flies to after the pillar (stand there and press SET); and the
---            waypoint route (ADD WAYPOINT HERE, each with its wait / jump,
---            reorder, remove) that scenarios read from DungeonWaypoints.
--- The status line shows the open page's feature; Console is on both.
+-- UI is the main window, drawn by UIKit in Automated-Industry-Complex's
+-- style (blue-black): a header with the title, the status of the open
+-- tab's feature, Console ("LOG") and shrink ("-") buttons; tabs on the left
+-- (the pick is saved):
+--   HUNT     Start / Stop, Hop After Kill, Hop Now; the boss to hunt (each
+--            with its kills);
+--   DUNGEON  Start / Stop the auto dungeon and its options (check rooms,
+--            collect boxes, dodge boss skills, green safe zone, hit from
+--            behind); the miniboss / boss points it flies to after the
+--            pillar (stand there and press SET); the waypoint route (ADD
+--            WAYPOINT HERE, each with its wait / jump, reorder, remove) that
+--            scenarios read from DungeonWaypoints;
+--   CARDS    the cards got (CardTag), per card, and Stop On Card.
 --
--- The "-" button shrinks it to a bar with only the selected boss (or the
--- dungeon's status), its kills and Play / Stop ("+" opens it again); the
--- choice is saved, so it stays small across hops.
+-- "-" shrinks it to a bar with only the selected boss (or the dungeon's
+-- status), its kills and Play / Stop ("+" opens it again); the choice is
+-- saved, so it stays small across hops.
 return {
     Name = "UI",
-    Dependencies = {"Config", "Settings", "AutoHunt", "AutoDungeon", "DungeonPoints", "DungeonWaypoints", "Widgets", "ConsolePanel"},
+    Dependencies = {"Config", "Settings", "AutoHunt", "AutoDungeon", "DungeonPoints", "DungeonWaypoints", "CardTag", "Widgets", "UIKit", "ConsolePanel"},
 
     Start = function(Context)
         local Config = Context.Config
@@ -25,19 +26,21 @@ return {
         local AutoDungeon = Context.AutoDungeon
         local DungeonPoints = Context.DungeonPoints
         local DungeonWaypoints = Context.DungeonWaypoints
+        local CardTag = Context.CardTag
         local Widgets = Context.Widgets
+        local Kit = Context.UIKit
         local ConsolePanel = Context.ConsolePanel
         local Lifetime = Context.Lifetime
         local Create = Widgets.Create
-        local COLOR = Widgets.COLOR
+        local THEME = Widgets.THEME
 
         local GUI_NAME = "AutoHuntUI"
-        local WIDTH = 240
-        local COMPACT_WIDTH = 220
-        local SMALL_BUTTON = 26
-        local NAV_HEIGHT = 26
-        local LIST_HEIGHT = 150
-        local WAYPOINT_LIST_HEIGHT = 130
+        local WIDTH = 440
+        local HEIGHT = 430
+        local SIDEBAR = 108
+        local COMPACT_WIDTH = 240
+        local BOSS_LIST_HEIGHT = 136
+        local WAYPOINT_LIST_HEIGHT = 140
         local WAYPOINT_ROW = 22
         local STATUS_REFRESH = 0.25
 
@@ -60,209 +63,109 @@ return {
             Gui:Destroy()
         end)
 
-        --// A row of Height laid out left to right.
-        local function Row(Parent, Height, Order)
-            local Frame = Create("Frame", {
-                Size = UDim2.new(1, 0, 0, Height),
-                BackgroundTransparency = 1,
-                LayoutOrder = Order or 0,
-                Parent = Parent,
-            })
-
-            Create("UIListLayout", {
-                FillDirection = Enum.FillDirection.Horizontal,
-                Padding = UDim.new(0, 4),
-                SortOrder = Enum.SortOrder.LayoutOrder,
-                VerticalAlignment = Enum.VerticalAlignment.Center,
-                Parent = Frame,
-            })
-
-            return Frame
-        end
-
-        local function Label(Parent, Properties)
-            Properties.BackgroundTransparency = 1
-            Properties.TextXAlignment = Properties.TextXAlignment or Enum.TextXAlignment.Left
-            Properties.Parent = Parent
-            return Create("TextLabel", Properties)
-        end
-
-        --// A column that grows with what is in it.
-        local function Page(Parent, Order)
-            local Frame = Create("Frame", {
-                Size = UDim2.new(1, 0, 0, 0),
-                AutomaticSize = Enum.AutomaticSize.Y,
-                BackgroundTransparency = 1,
-                LayoutOrder = Order,
-                Parent = Parent,
-            })
-
-            Create("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder, Parent = Frame })
-            return Frame
-        end
-
-        --// A left-aligned button that reads "[x]  Text" when on.
-        local function CheckButton(Parent, Order)
-            local Button = Widgets.Button(Parent, "", Order)
-            Button.TextXAlignment = Enum.TextXAlignment.Left
-            Create("UIPadding", { PaddingLeft = UDim.new(0, 8), Parent = Button })
-            return Button
-        end
-
-        local function PaintCheck(Button, Text, IsOn)
-            Button.Text = (IsOn and "[x]  " or "[  ]  ") .. Text
-            Button.BackgroundColor3 = IsOn and COLOR.On or COLOR.Row
-        end
-
         ------------------------------------------------------------------------
-        --// Full window: title, nav, status, the open page, console
+        --// Window
         ------------------------------------------------------------------------
 
-        local Window = Create("Frame", {
-            Size = UDim2.new(0, WIDTH, 0, 0),
-            AutomaticSize = Enum.AutomaticSize.Y,
-            Position = UDim2.new(0, 20, 0.08, 0),
-            BackgroundColor3 = COLOR.Window,
-            Parent = Gui,
-        })
+        local Window = Kit.Window(Gui, Context.Title or "AUTO HUNT", WIDTH, HEIGHT, SIDEBAR)
+        local ConsoleButton = Window.HeaderButton("LOG", 1, 36)
+        local Shrink = Window.HeaderButton("-", 2)
 
-        Widgets.Corner(Window)
-        Widgets.Padding(Window, 8)
-        Create("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder, Parent = Window })
+        local Hunt = Window.AddTab("hunt", "Hunt")
+        local Dungeon = Window.AddTab("dungeon", "Dungeon")
+        local Cards = Window.AddTab("cards", "Cards")
 
-        local TitleBar = Row(Window, 22, 1)
+        --// Hunt
 
-        local Title = Label(TitleBar, {
-            Size = UDim2.new(1, -(SMALL_BUTTON + 4), 1, 0),
-            TextColor3 = COLOR.Text,
-            Font = Enum.Font.GothamBold,
-            TextSize = 15,
-            Text = Context.Title or "AUTO HUNT",
-            LayoutOrder = 1,
-        })
+        local HuntControl = Kit.Section(Hunt.Page, "Control", "boss hunt  /  server hop", 1)
+        local RunHunt = Kit.Button(HuntControl.Holder, "", 1)
+        local HopAfterKill = Kit.Toggle(HuntControl.Holder, "Hop after kill", 2)
+        local HopNow = Kit.Button(HuntControl.Holder, "Hop now", 3)
 
-        local Shrink = Widgets.Button(TitleBar, "-", 2, UDim2.fromOffset(SMALL_BUTTON, 22))
+        local Bosses = Kit.Section(Hunt.Page, "Bosses", "pick one to hunt", 2)
+        local SelectedKills = Kit.Stat(Bosses.Holder, "Selected", 1)
+        local TotalKills = Kit.Stat(Bosses.Holder, "Total kills", 2)
+        local BossList = Kit.List(Bosses.Holder, BOSS_LIST_HEIGHT, 3)
 
-        local Nav = Row(Window, NAV_HEIGHT, 2)
-        local HALF = UDim2.new(0.5, -2, 1, 0)
-        local Tabs = {
-            hunt = Widgets.Button(Nav, "HUNT", 1, HALF),
-            dungeon = Widgets.Button(Nav, "DUNGEON", 2, HALF),
+        --// Dungeon
+
+        local DungeonControl = Kit.Section(Dungeon.Page, "Control", "auto dungeon", 1)
+        local RunDungeon = Kit.Button(DungeonControl.Holder, "", 1)
+        local DungeonToggles = {
+            { Key = "DungeonRooms", Control = Kit.Toggle(DungeonControl.Holder, "Check rooms", 2) },
+            { Key = "DungeonLoot", Control = Kit.Toggle(DungeonControl.Holder, "Collect boxes", 3) },
+            { Key = "DungeonDodge", Control = Kit.Toggle(DungeonControl.Holder, "Dodge boss skills", 4) },
+            { Key = "DungeonSafeZone", Control = Kit.Toggle(DungeonControl.Holder, "Green safe zone", 5) },
+            { Key = "DungeonBackstab", Control = Kit.Toggle(DungeonControl.Holder, "Hit boss from behind", 6) },
         }
 
-        local Status = Label(Window, {
-            Size = UDim2.new(1, 0, 0, 32),
-            TextColor3 = COLOR.Dim,
-            Font = Enum.Font.Gotham,
-            TextSize = 12,
-            TextWrapped = true,
-            TextYAlignment = Enum.TextYAlignment.Top,
-            LayoutOrder = 3,
-        })
+        local Points = Kit.Section(Dungeon.Page, "Points", "flown to after the pillar", 2)
+        local SetMiniboss = Kit.Button(Points.Holder, "", 1)
+        local SetBoss = Kit.Button(Points.Holder, "", 2)
+        local ClearPoints = Kit.Button(Points.Holder, "Clear points", 3)
 
-        --// Hunt page
+        local Route = Kit.Section(Dungeon.Page, "Waypoints", "route for scenarios", 3)
+        local WaypointCount = Kit.Stat(Route.Holder, "Waypoints", 1)
+        local AddWaypoint = Kit.Button(Route.Holder, "Add waypoint here", 2)
+        local Markers = Kit.Toggle(Route.Holder, "Markers", 3)
+        local WaypointList = Kit.List(Route.Holder, WAYPOINT_LIST_HEIGHT, 4)
+        local ClearWaypoints = Kit.Button(Route.Holder, "Clear waypoints", 5)
+        ClearWaypoints.SetTone("danger")
 
-        local HuntPage = Page(Window, 4)
+        --// Cards
 
-        --// Kills of the selected boss and of all bosses, kept across
-        --// hops and game sessions by Settings.
-        local KillsLabel = Label(HuntPage, {
-            Size = UDim2.new(1, 0, 0, 18),
-            TextColor3 = COLOR.Text,
-            Font = Enum.Font.GothamMedium,
-            TextSize = 13,
-            LayoutOrder = 1,
-        })
-
-        local List = Create("ScrollingFrame", {
-            Size = UDim2.new(1, 0, 0, LIST_HEIGHT),
-            CanvasSize = UDim2.new(),
-            AutomaticCanvasSize = Enum.AutomaticSize.Y,
-            ScrollBarThickness = 4,
+        local CardSection = Kit.Section(Cards.Page, "Cards", "dropped for us", 1)
+        local CardTotal = Kit.Stat(CardSection.Holder, "Total", 1)
+        local CardLast = Kit.Stat(CardSection.Holder, "Last", 2)
+        local StopOnCard = Kit.Toggle(CardSection.Holder, "Stop on card", 3)
+        local CardList = Create("Frame", {
+            Size = UDim2.new(1, 0, 0, 0),
+            AutomaticSize = Enum.AutomaticSize.Y,
             BackgroundTransparency = 1,
-            BorderSizePixel = 0,
-            LayoutOrder = 2,
-            Parent = HuntPage,
+            LayoutOrder = 4,
+            Parent = CardSection.Holder,
         })
 
-        Create("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder, Parent = List })
-
-        local HopAfterKill = Widgets.Button(HuntPage, "", 3)
-        local RunButton = Widgets.Button(HuntPage, "", 4)
-        local HopNow = Widgets.Button(HuntPage, "HOP NOW", 5)
-
-        --// Dungeon page
-
-        local DungeonPage = Page(Window, 4)
-        local DungeonRun = Widgets.Button(DungeonPage, "", 1)
-        local CheckRooms = CheckButton(DungeonPage, 2)
-        local CollectBoxes = CheckButton(DungeonPage, 3)
-        local DodgeSkills = CheckButton(DungeonPage, 4)
-        local SafeZone = CheckButton(DungeonPage, 5)
-        local Backstab = CheckButton(DungeonPage, 6)
-        local SetMiniboss = Widgets.Button(DungeonPage, "", 7)
-        local SetBoss = Widgets.Button(DungeonPage, "", 8)
-        local ClearPoints = Widgets.Button(DungeonPage, "CLEAR POINTS", 9)
-
-        local WaypointTitle = Label(DungeonPage, {
-            Size = UDim2.new(1, 0, 0, 18),
-            TextColor3 = COLOR.Text,
-            Font = Enum.Font.GothamMedium,
-            TextSize = 13,
-            LayoutOrder = 10,
-        })
-
-        local WaypointTools = Row(DungeonPage, Widgets.ROW_HEIGHT, 11)
-        local AddWaypoint = Widgets.Button(WaypointTools, "ADD WAYPOINT HERE", 1, UDim2.new(0.62, -2, 1, 0))
-        local WaypointMarkers = Widgets.Button(WaypointTools, "", 2, UDim2.new(0.38, -2, 1, 0))
-
-        local WaypointList = Create("ScrollingFrame", {
-            Size = UDim2.new(1, 0, 0, WAYPOINT_LIST_HEIGHT),
-            CanvasSize = UDim2.new(),
-            AutomaticCanvasSize = Enum.AutomaticSize.Y,
-            ScrollBarThickness = 4,
-            BackgroundTransparency = 1,
-            BorderSizePixel = 0,
-            LayoutOrder = 12,
-            Parent = DungeonPage,
-        })
-
-        Create("UIListLayout", { Padding = UDim.new(0, 3), SortOrder = Enum.SortOrder.LayoutOrder, Parent = WaypointList })
-
-        local ClearWaypoints = Widgets.Button(DungeonPage, "CLEAR WAYPOINTS", 13)
-
-        local ConsoleButton = Widgets.Button(Window, "CONSOLE", 5)
-
-        local Pages = { hunt = HuntPage, dungeon = DungeonPage }
+        Create("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Parent = CardList })
 
         ------------------------------------------------------------------------
         --// Compact bar: boss (or dungeon), kills, Play / Stop
         ------------------------------------------------------------------------
 
         local Compact = Create("Frame", {
-            Size = UDim2.fromOffset(COMPACT_WIDTH, SMALL_BUTTON + 12),
-            BackgroundColor3 = COLOR.Window,
+            Size = UDim2.fromOffset(COMPACT_WIDTH, 40),
+            BackgroundColor3 = THEME.Background,
+            BorderSizePixel = 0,
             Visible = false,
             Parent = Gui,
         })
 
-        Widgets.Corner(Compact)
-        Widgets.Padding(Compact, 6)
+        Widgets.Stroke(Compact, THEME.Border, 0.15)
+        Kit.Corners(Compact, THEME.Accent, 12)
+        Widgets.Padding(Compact, 8)
 
-        local CompactRow = Row(Compact, SMALL_BUTTON)
+        local CompactRow = Kit.Row(Compact, 24)
         CompactRow.Size = UDim2.fromScale(1, 1)
 
-        local CompactLabel = Label(CompactRow, {
-            Size = UDim2.new(1, -(52 + SMALL_BUTTON + 8), 1, 0),
-            TextColor3 = COLOR.Text,
-            Font = Enum.Font.GothamMedium,
-            TextSize = 13,
-            TextTruncate = Enum.TextTruncate.AtEnd,
+        Kit.Text(CompactRow, {
+            Size = UDim2.fromOffset(16, 24),
+            Text = "◇",
+            TextSize = 14,
+            Font = Enum.Font.GothamBold,
+            TextColor3 = THEME.Accent,
             LayoutOrder = 1,
         })
 
-        local CompactRun = Widgets.Button(CompactRow, "", 2, UDim2.fromOffset(52, SMALL_BUTTON))
-        local Grow = Widgets.Button(CompactRow, "+", 3, UDim2.fromOffset(SMALL_BUTTON, SMALL_BUTTON))
+        local CompactLabel = Kit.Text(CompactRow, {
+            Size = UDim2.new(1, -(16 + 52 + 24 + 12), 1, 0),
+            TextSize = 11,
+            Font = Enum.Font.GothamBold,
+            TextTruncate = Enum.TextTruncate.AtEnd,
+            LayoutOrder = 2,
+        })
+
+        local CompactRun = Kit.Chip(CompactRow, "", 3, 52, 24)
+        local Grow = Kit.Chip(CompactRow, "+", 4, 24, 24)
 
         ------------------------------------------------------------------------
         --// Painting
@@ -276,12 +179,13 @@ return {
             end
 
             local Selected = Settings:GetSelected()
+            TotalKills.Text = tostring(Total)
 
             if Selected then
-                KillsLabel.Text = string.format("KILLS: %s %d  //  TOTAL %d", Selected, Settings:GetKills(Selected), Total)
+                SelectedKills.Text = string.format("%s  //  %d", Selected, Settings:GetKills(Selected))
                 CompactLabel.Text = string.format("%s : %d", Selected, Settings:GetKills(Selected))
             else
-                KillsLabel.Text = string.format("KILLS TOTAL: %d", Total)
+                SelectedKills.Text = "NONE"
                 CompactLabel.Text = "NO BOSS SELECTED"
             end
 
@@ -290,77 +194,64 @@ return {
             end
         end
 
-        local function PaintBoss(Button, Name)
-            local Selected = Data.Selected[Name] == true
-            Button.Text = string.format("%s%s  (%d)", Selected and "[x]  " or "[  ]  ", Name, Settings:GetKills(Name))
-            Button.BackgroundColor3 = Selected and COLOR.On or COLOR.Row
-        end
-
-        --// Boss name -> its button, to repaint all when the pick changes.
-        local BossButtons = {}
+        --// Boss name -> its check, to repaint all when the pick changes.
+        local BossChecks = {}
 
         local function PaintAllBosses()
-            for Name, Button in pairs(BossButtons) do
-                PaintBoss(Button, Name)
+            for Name, Check in pairs(BossChecks) do
+                Check.Set(Data.Selected[Name] == true, string.format("%s  (%d)", Name, Settings:GetKills(Name)))
             end
         end
 
-        local function PaintRun(Button, IsRunning, StartText)
-            Button.Text = IsRunning and "STOP" or StartText
-            Button.BackgroundColor3 = IsRunning and COLOR.Off or COLOR.On
+        local function PaintRun(Control, IsRunning, StartText, StopText)
+            Control.SetText(IsRunning and StopText or StartText)
+            Control.SetTone(IsRunning and "danger" or "accent")
         end
 
         --// "SET MINIBOSS POINT" while not set, its place once set.
-        local function PaintPoint(Button, Name)
+        local function PaintPoint(Control, Name)
             local Point = DungeonPoints.Get(Name)
 
             if Point then
-                Button.Text = string.format("%s POINT: %d, %d, %d", string.upper(Name), math.floor(Point.X), math.floor(Point.Y), math.floor(Point.Z))
-                Button.BackgroundColor3 = COLOR.On
+                Control.SetText(string.format("%s point: %d, %d, %d", Name, math.floor(Point.X), math.floor(Point.Y), math.floor(Point.Z)))
+                Control.SetTone("accent")
             else
-                Button.Text = "SET " .. string.upper(Name) .. " POINT"
-                Button.BackgroundColor3 = COLOR.Row
+                Control.SetText("Set " .. Name .. " point")
+                Control.SetTone(nil)
             end
         end
 
         local function PaintControls()
-            HopAfterKill.Text = "HOP AFTER KILL: " .. (Data.HopAfterKill and "ON" or "OFF")
-            PaintRun(RunButton, Data.Running, "START")
-            PaintRun(DungeonRun, Data.Dungeon, "START DUNGEON")
-            PaintCheck(CheckRooms, "CHECK ROOMS", Data.DungeonRooms)
-            PaintCheck(CollectBoxes, "COLLECT BOXES", Data.DungeonLoot)
-            PaintCheck(DodgeSkills, "DODGE BOSS SKILLS", Data.DungeonDodge)
-            PaintCheck(SafeZone, "GREEN SAFE ZONE", Data.DungeonSafeZone)
-            PaintCheck(Backstab, "HIT BOSS FROM BEHIND", Data.DungeonBackstab)
+            PaintRun(RunHunt, Data.Running, "Start hunt", "Stop hunt")
+            PaintRun(RunDungeon, Data.Dungeon, "Start dungeon", "Stop dungeon")
+            HopAfterKill.Set(Data.HopAfterKill)
+
+            for _, Entry in ipairs(DungeonToggles) do
+                Entry.Control.Set(Data[Entry.Key])
+            end
+
             PaintPoint(SetMiniboss, "Miniboss")
             PaintPoint(SetBoss, "Boss")
-            WaypointMarkers.Text = "MARKERS: " .. (Data.DungeonWaypointMarkers and "ON" or "OFF")
-            WaypointMarkers.BackgroundColor3 = Data.DungeonWaypointMarkers and COLOR.On or COLOR.Row
+            Markers.Set(Data.DungeonWaypointMarkers)
+            StopOnCard.Set(Data.StopOnCard)
+
             --// The compact bar's button stops whichever is running.
-            PaintRun(CompactRun, Data.Running or Data.Dungeon, "PLAY")
+            local Running = Data.Running or Data.Dungeon
+            CompactRun.Text = Running and "STOP" or "PLAY"
+            CompactRun.TextColor3 = Running and THEME.Danger or THEME.Accent
         end
 
         local function PaintStatus()
-            local Source = Data.Tab == "dungeon" and AutoDungeon or AutoHunt
-            Status.Text = "STATUS: " .. Source:GetStatus()
-        end
-
-        local function ShowTab()
-            for Name, Frame in pairs(Pages) do
-                local IsOpen = Name == Data.Tab
-                Frame.Visible = IsOpen
-                Tabs[Name].BackgroundColor3 = IsOpen and COLOR.On or COLOR.Row
-            end
-
-            PaintStatus()
+            local Source = (Data.Tab == "dungeon" or (Data.Tab == "cards" and Data.Dungeon)) and AutoDungeon or AutoHunt
+            Window.Status.Text = "STATUS  //  " .. Source:GetStatus()
         end
 
         --// Shows the full window or the compact bar, at the same spot.
         local function ApplySize()
-            local From, To = Window, Compact
+            local From, To = Window.Frame, Compact
 
             if not Data.Compact then
-                From, To = Compact, Window
+                From, To = Compact, Window.Frame
             end
 
             if From.Visible then
@@ -372,17 +263,54 @@ return {
         end
 
         ------------------------------------------------------------------------
+        --// Cards: one row per card, rebuilt when the counts change
+        ------------------------------------------------------------------------
+
+        local CardSignature
+
+        local function PaintCards()
+            CardTotal.Text = tostring(CardTag.GetTotal())
+            CardLast.Text = Data.LastCard or "-"
+
+            local Names = {}
+
+            for Name in pairs(Data.Cards) do
+                table.insert(Names, Name)
+            end
+
+            table.sort(Names)
+
+            local Parts = {}
+
+            for _, Name in ipairs(Names) do
+                table.insert(Parts, Name .. "=" .. Data.Cards[Name])
+            end
+
+            local Signature = table.concat(Parts, "|")
+
+            if Signature == CardSignature then
+                return
+            end
+
+            CardSignature = Signature
+
+            for _, Child in ipairs(CardList:GetChildren()) do
+                if Child:IsA("Frame") then
+                    Child:Destroy()
+                end
+            end
+
+            for Index, Name in ipairs(Names) do
+                Kit.Stat(CardList, Name, Index).Text = "x" .. Data.Cards[Name]
+            end
+        end
+
+        ------------------------------------------------------------------------
         --// Waypoint list: one row per waypoint, rebuilt when the route changes
         ------------------------------------------------------------------------
 
         local BuiltVersion
         local WaypointConnections = {}
-
-        local function SmallButton(Parent, Text, Order, Width)
-            local Button = Widgets.Button(Parent, Text, Order, UDim2.fromOffset(Width, WAYPOINT_ROW))
-            Button.TextSize = 12
-            return Button
-        end
 
         local function OnPress(Button, Callback)
             table.insert(WaypointConnections, Lifetime.Connect(Button.Activated, Callback))
@@ -390,31 +318,34 @@ return {
 
         --// #NN, wait seconds (typed), JUMP, up, down, remove.
         local function WaypointRow(Index, Point)
-            local Line = Row(WaypointList, WAYPOINT_ROW, Index)
+            local Line = Kit.Row(WaypointList, WAYPOINT_ROW, Index)
 
-            Label(Line, {
+            Kit.Text(Line, {
                 Size = UDim2.fromOffset(28, WAYPOINT_ROW),
-                TextColor3 = COLOR.Text,
-                Font = Enum.Font.GothamMedium,
-                TextSize = 12,
                 Text = string.format("#%02d", Index),
+                TextSize = 11,
+                Font = Enum.Font.GothamBold,
+                TextColor3 = THEME.Accent,
                 LayoutOrder = 1,
             })
 
             local Wait = Create("TextBox", {
-                Size = UDim2.fromOffset(40, WAYPOINT_ROW),
-                BackgroundColor3 = COLOR.Row,
-                TextColor3 = COLOR.Text,
+                Size = UDim2.fromOffset(44, WAYPOINT_ROW),
+                BackgroundColor3 = THEME.Element,
+                BorderSizePixel = 0,
+                TextColor3 = THEME.Text,
                 PlaceholderText = "wait",
-                Font = Enum.Font.Gotham,
-                TextSize = 12,
+                PlaceholderColor3 = THEME.TextMuted,
+                Font = Enum.Font.GothamMedium,
+                TextSize = 11,
                 Text = tostring(Point.Wait) .. "s",
                 ClearTextOnFocus = false,
                 LayoutOrder = 2,
                 Parent = Line,
             })
 
-            Widgets.Corner(Wait)
+            Widgets.Corner(Wait, 2)
+            Widgets.Stroke(Wait, THEME.BorderDim)
 
             table.insert(WaypointConnections, Lifetime.Connect(Wait.FocusLost, function()
                 local Seconds = tonumber((string.gsub(Wait.Text, "s", "")))
@@ -426,15 +357,19 @@ return {
                 end
             end))
 
-            local Jump = SmallButton(Line, "JUMP", 3, 40)
-            Jump.BackgroundColor3 = Point.Jump and COLOR.On or COLOR.Row
+            local Jump = Kit.Chip(Line, "JUMP", 3, 42)
+
+            if Point.Jump then
+                Jump.BackgroundColor3 = THEME.AccentDark
+                Jump.TextColor3 = THEME.Accent
+            end
+
             OnPress(Jump, function() DungeonWaypoints.ToggleJump(Index) end)
+            OnPress(Kit.Chip(Line, "▲", 4, 22), function() DungeonWaypoints.Move(Index, -1) end)
+            OnPress(Kit.Chip(Line, "▼", 5, 22), function() DungeonWaypoints.Move(Index, 1) end)
 
-            OnPress(SmallButton(Line, "^", 4, 22), function() DungeonWaypoints.Move(Index, -1) end)
-            OnPress(SmallButton(Line, "v", 5, 22), function() DungeonWaypoints.Move(Index, 1) end)
-
-            local Remove = SmallButton(Line, "X", 6, 22)
-            Remove.BackgroundColor3 = COLOR.Off
+            local Remove = Kit.Chip(Line, "X", 6, 22)
+            Remove.TextColor3 = THEME.Danger
             OnPress(Remove, function() DungeonWaypoints.Remove(Index) end)
         end
 
@@ -458,7 +393,7 @@ return {
             end
 
             local List = Data.DungeonWaypoints
-            WaypointTitle.Text = string.format("WAYPOINTS: %d", #List)
+            WaypointCount.Text = tostring(#List)
 
             for Index, Point in ipairs(List) do
                 WaypointRow(Index, Point)
@@ -469,21 +404,19 @@ return {
         --// Input
         ------------------------------------------------------------------------
 
-        for Name, Button in pairs(Tabs) do
-            Lifetime.Connect(Button.Activated, function()
-                Data.Tab = Name
-                Settings:Save()
-                ShowTab()
-            end)
+        Window.OnSelect = function(Key)
+            Data.Tab = Key
+            Settings:Save()
+            PaintStatus()
         end
 
         --// Only one boss at a time: picking one drops the other, picking
         --// the selected one again clears it.
         for Index, Name in ipairs(Config.BOSS_NAMES) do
-            local Button = CheckButton(List, Index)
-            BossButtons[Name] = Button
+            local Check = Kit.Check(BossList, Index)
+            BossChecks[Name] = Check
 
-            Lifetime.Connect(Button.Activated, function()
+            Lifetime.Connect(Check.Button.Activated, function()
                 Settings:Select(Settings:GetSelected() ~= Name and Name or nil)
                 Settings:Save()
                 PaintAllBosses()
@@ -491,8 +424,8 @@ return {
             end)
         end
 
-        local function Toggle(Button, Key)
-            Lifetime.Connect(Button.Activated, function()
+        local function Toggle(Control, Key)
+            Lifetime.Connect(Control.Button.Activated, function()
                 Data[Key] = not Data[Key]
                 Settings:Save()
                 PaintControls()
@@ -500,46 +433,46 @@ return {
         end
 
         Toggle(HopAfterKill, "HopAfterKill")
-        Toggle(CheckRooms, "DungeonRooms")
-        Toggle(CollectBoxes, "DungeonLoot")
-        Toggle(DodgeSkills, "DungeonDodge")
-        Toggle(SafeZone, "DungeonSafeZone")
-        Toggle(Backstab, "DungeonBackstab")
+        Toggle(StopOnCard, "StopOnCard")
+
+        for _, Entry in ipairs(DungeonToggles) do
+            Toggle(Entry.Control, Entry.Key)
+        end
 
         --// Pressing a point button sets it to where the character stands.
-        for Button, Name in pairs({ [SetMiniboss] = "Miniboss", [SetBoss] = "Boss" }) do
-            Lifetime.Connect(Button.Activated, function()
+        for Control, Name in pairs({ [SetMiniboss] = "Miniboss", [SetBoss] = "Boss" }) do
+            Lifetime.Connect(Control.Button.Activated, function()
                 DungeonPoints.Set(Name)
                 PaintControls()
             end)
         end
 
-        Lifetime.Connect(ClearPoints.Activated, function()
+        Lifetime.Connect(ClearPoints.Button.Activated, function()
             DungeonPoints.Clear()
             PaintControls()
         end)
 
-        Lifetime.Connect(AddWaypoint.Activated, function()
+        Lifetime.Connect(AddWaypoint.Button.Activated, function()
             DungeonWaypoints.AddHere()
             PaintWaypoints()
         end)
 
-        Lifetime.Connect(WaypointMarkers.Activated, function()
+        Lifetime.Connect(Markers.Button.Activated, function()
             DungeonWaypoints.SetMarkers(not Data.DungeonWaypointMarkers)
             PaintControls()
         end)
 
-        Lifetime.Connect(ClearWaypoints.Activated, function()
+        Lifetime.Connect(ClearWaypoints.Button.Activated, function()
             DungeonWaypoints.Clear()
             PaintWaypoints()
         end)
 
-        Lifetime.Connect(DungeonRun.Activated, function()
+        Lifetime.Connect(RunDungeon.Button.Activated, function()
             AutoDungeon:SetRunning(not Data.Dungeon)
             PaintControls()
         end)
 
-        Lifetime.Connect(RunButton.Activated, function()
+        Lifetime.Connect(RunHunt.Button.Activated, function()
             if not Data.Running then
                 AutoDungeon:SetRunning(false)
             end
@@ -562,7 +495,7 @@ return {
             PaintControls()
         end)
 
-        Lifetime.Connect(HopNow.Activated, function()
+        Lifetime.Connect(HopNow.Button.Activated, function()
             AutoHunt:HopNow()
         end)
 
@@ -578,26 +511,27 @@ return {
             end)
         end
 
-        Widgets.Draggable(Title, Window)
         Widgets.Draggable(CompactLabel, Compact)
 
-        Compact.Position = Window.Position
+        Compact.Position = Window.Frame.Position
         PaintAllBosses()
         PaintKills()
         PaintControls()
         PaintWaypoints()
-        ShowTab()
+        PaintCards()
+        Window.Select(Window.Tabs[Data.Tab] and Data.Tab or "hunt")
         ApplySize()
 
         task.spawn(function()
             while Lifetime.Alive do
                 PaintStatus()
-                --// Picks up new kill counts and a Stop from elsewhere.
+                --// Picks up new kill / card counts, a Stop from elsewhere
+                --// and waypoint changes made from the console.
                 PaintAllBosses()
                 PaintKills()
                 PaintControls()
-                --// Picks up changes made from the console.
                 PaintWaypoints()
+                PaintCards()
                 task.wait(STATUS_REFRESH)
             end
         end)
