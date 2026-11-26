@@ -5,7 +5,7 @@
 local Core = {}
 
 --// Lines of ours carry one of these tags.
-Core.TAGS = { "[AutoHunt]", "[AutoDungeon]", "[GameAuto]" }
+Core.TAGS = { "[AutoHunt]", "[AutoDungeon]", "[GameAuto]", "[DumpRemotes]" }
 
 --// Lines (oldest first) with Line added at the end, keeping the newest
 --// Max, as a new list.
