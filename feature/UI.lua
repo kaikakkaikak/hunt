@@ -155,6 +155,7 @@ return {
 
         Widgets.Stroke(Compact, THEME.Border, 0.15)
         Kit.Corners(Compact, THEME.Accent, 12)
+        Kit.FitToScreen(Compact, COMPACT_WIDTH, 40)
         Widgets.Padding(Compact, 8)
 
         local CompactRow = Kit.Row(Compact, 24)

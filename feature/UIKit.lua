@@ -36,6 +36,8 @@ return {
             Properties.Font = Properties.Font or FONT
             Properties.TextColor3 = Properties.TextColor3 or THEME.Text
             Properties.TextXAlignment = Properties.TextXAlignment or Enum.TextXAlignment.Left
+            --// Long text ends in "..." instead of running out of its box.
+            Properties.TextTruncate = Properties.TextTruncate or Enum.TextTruncate.AtEnd
             Properties.Parent = Parent
             return Create("TextLabel", Properties)
         end
@@ -102,6 +104,7 @@ return {
                 BackgroundTransparency = 0.1,
                 BorderSizePixel = 0,
                 AutoButtonColor = false,
+                ClipsDescendants = true,
                 Text = "",
                 LayoutOrder = Order or 0,
                 Parent = Parent,
@@ -412,6 +415,44 @@ return {
             return { Frame = Frame, Holder = Holder }
         end
 
+        --// Room left around a window on the screen, in pixels.
+        local SCREEN_MARGIN = 16
+        local MIN_SCALE = 0.5
+
+        --// Shrinks Frame (Width x Height) to fit the screen, and keeps it
+        --// on screen, now and whenever the screen changes size.
+        function Kit.FitToScreen(Frame, Width, Height)
+            local Scale = Create("UIScale", { Parent = Frame })
+
+            local function Fit()
+                local Camera = workspace.CurrentCamera
+
+                if not Camera then
+                    return
+                end
+
+                local Screen = Camera.ViewportSize
+                local Factor = math.min(1, (Screen.X - SCREEN_MARGIN * 2) / Width, (Screen.Y - SCREEN_MARGIN * 4) / Height)
+                Scale.Scale = math.max(MIN_SCALE, Factor)
+
+                local Shown = Vector2.new(Width, Height) * Scale.Scale
+                local At = Frame.AbsolutePosition
+                local X = math.clamp(At.X, 0, math.max(0, Screen.X - Shown.X))
+                local Y = math.clamp(At.Y, 0, math.max(0, Screen.Y - Shown.Y - SCREEN_MARGIN * 2))
+
+                if X ~= At.X or Y ~= At.Y then
+                    Frame.Position = UDim2.fromOffset(X, Y)
+                end
+            end
+
+            if workspace.CurrentCamera then
+                Lifetime.Connect(workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"), Fit)
+            end
+
+            task.defer(Fit)
+            return Scale
+        end
+
         --// The main window: header (mark, title, status line, header
         --// buttons), tabs on the left and the open tab's page on the right.
         function Kit.Window(Gui, Title, Width, Height, SidebarWidth)
@@ -420,8 +461,11 @@ return {
                 Position = UDim2.new(0, 20, 0.08, 0),
                 BackgroundColor3 = THEME.Background,
                 BorderSizePixel = 0,
+                ClipsDescendants = true,
                 Parent = Gui,
             })
+
+            Kit.FitToScreen(Frame, Width, Height)
 
             Widgets.Stroke(Frame, THEME.Border, 0.15)
             Kit.Corners(Frame, THEME.Accent, 24)
@@ -471,6 +515,7 @@ return {
                 Position = UDim2.fromOffset(0, HEADER_HEIGHT),
                 BackgroundColor3 = THEME.Panel,
                 BorderSizePixel = 0,
+                ClipsDescendants = true,
                 Parent = Frame,
             })
 
@@ -487,6 +532,7 @@ return {
                 AutomaticCanvasSize = Enum.AutomaticSize.Y,
                 ScrollBarThickness = 3,
                 ScrollBarImageColor3 = THEME.AccentDark,
+                ScrollingDirection = Enum.ScrollingDirection.Y,
                 BackgroundTransparency = 1,
                 BorderSizePixel = 0,
                 Parent = Frame,
@@ -562,10 +608,10 @@ return {
                         Font = FONT_BOLD,
                     }),
                     Label = Kit.Text(Button, {
-                        Size = UDim2.new(1, -54, 1, 0),
-                        Position = UDim2.fromOffset(30, 0),
+                        Size = UDim2.new(1, -52, 1, 0),
+                        Position = UDim2.fromOffset(28, 0),
                         Text = string.upper(Name),
-                        TextSize = 11,
+                        TextSize = 10,
                         Font = FONT_BOLD,
                     }),
                 }
