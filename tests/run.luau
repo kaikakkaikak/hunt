@@ -1007,6 +1007,38 @@ Test("others' cards are counted per player and card in a new list", function()
     Equal(#CardCore.AddOther(Others, "A", "Hound"), 3, "another card is its own row")
 end)
 
+local function Word(Text, X, Y, Width)
+    return { Text = Text, X = X, Y = Y, Width = Width or 40, Height = 20 }
+end
+
+Test("words drawn one per label are joined into the card line", function()
+    local Lines = CardCore.GroupLines({
+        Word("Brown", 320, 101, 50), Word("Cards", 100, 100), Word("dropped", 142, 100, 60),
+        Word("for", 204, 99, 20), Word("chen49eiei", 226, 100, 80), Word("·", 308, 100, 8),
+        Word("Bear", 372, 100), Word("Card", 414, 100),
+    })
+
+    Equal(#Lines, 1, "one line")
+    Equal(Lines[1], "Cards dropped for chen49eiei · Brown Bear Card", "joined")
+
+    local Owner, Card = CardCore.ReadDropLine(Lines[1], Cfg.CARD_LINE_MARKER)
+    Equal(Owner, "chen49eiei", "owner")
+    Equal(Card, "Brown Bear", "card")
+end)
+
+Test("lines are split by row and by a wide gap", function()
+    local Lines = CardCore.GroupLines({
+        Word("Whitefang", 10, 10, 70), Word("Sabertooth", 82, 10, 70),
+        Word("DROPPED", 10, 40), Word("BY", 52, 40),
+        Word("Weak", 600, 10),
+    })
+
+    Equal(Lines[1], "Whitefang Sabertooth", "first row")
+    Equal(Lines[2], "Weak", "far text on the same row is its own line")
+    Equal(Lines[3], "DROPPED BY", "second row")
+    Equal(CardCore.ReadPopup({ Lines[1], Lines[3], "ATK +25" }, {}, Cfg.CARD_POPUP_MARKER), "Whitefang Sabertooth", "popup")
+end)
+
 print(string.format("%d passed, %d failed", Passed, Failed))
 
 if Failed > 0 then

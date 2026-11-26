@@ -85,6 +85,8 @@ return {
 
             --// Card popup: found by this text on it (case-insensitive).
             CARD_POPUP_MARKER = "dropped by",
+            --// A label with this word starts a look for a card around it.
+            CARD_DROP_WORD = "dropped",
             --// The dungeon's card line: "Cards dropped for <player> · <card>".
             CARD_LINE_MARKER = "dropped for",
             --// After a kill, wait this long for the card popup before

@@ -12,11 +12,12 @@
 --   * with Stop On Card, stops the hunt / dungeon and any hop under way, so
 --     we stay in the server with it.
 --
--- Both are found by their text, wherever they are in PlayerGui: a label
--- with Config.CARD_POPUP_MARKER ("dropped by") and the frame around it that
--- also has the card's name; or a label with Config.CARD_LINE_MARKER
--- ("dropped for"), read with the labels beside it. What is read is printed,
--- to check the reading when it gets something wrong.
+-- Both are found by their text, wherever they are in PlayerGui: from a
+-- label with Config.CARD_DROP_WORD ("dropped") up to the frame whose text,
+-- joined into lines (the game may draw a word per label), has a card line
+-- (Config.CARD_LINE_MARKER, "dropped for") or a popup (CARD_POPUP_MARKER,
+-- "dropped by"). What is read is printed, and so is a "dropped" read as no
+-- card, to see why.
 
 --// Pure helpers, tested in tests/run.luau.
 local Core = {}
@@ -151,6 +152,54 @@ function Core.AddOther(Others, Owner, Card)
     return Copy
 end
 
+--// Text items ({ Text, X, Y, Width, Height } on screen) as lines, top to
+--// bottom: items whose middles are level join left to right, split where
+--// the gap between two is wide (another text on the same row).
+function Core.GroupLines(Items)
+    local Sorted = table.clone(Items)
+
+    table.sort(Sorted, function(A, B)
+        return A.Y + A.Height / 2 < B.Y + B.Height / 2
+    end)
+
+    local Rows = {}
+
+    for _, Item in ipairs(Sorted) do
+        local Middle = Item.Y + Item.Height / 2
+        local Row = Rows[#Rows]
+
+        if Row and math.abs(Middle - Row.Middle) <= math.max(4, math.min(Item.Height, Row.Height) / 2) then
+            table.insert(Row.Items, Item)
+        else
+            table.insert(Rows, { Middle = Middle, Height = Item.Height, Items = { Item } })
+        end
+    end
+
+    local Lines = {}
+
+    for _, Row in ipairs(Rows) do
+        table.sort(Row.Items, function(A, B)
+            return A.X < B.X
+        end)
+
+        local Words, Right = {}, nil
+
+        for _, Item in ipairs(Row.Items) do
+            if Right and Item.X - Right > math.max(30, Item.Height * 2) then
+                table.insert(Lines, table.concat(Words, " "))
+                Words = {}
+            end
+
+            table.insert(Words, Core.CleanText(Item.Text))
+            Right = math.max(Right or 0, Item.X + Item.Width)
+        end
+
+        table.insert(Lines, table.concat(Words, " "))
+    end
+
+    return Lines
+end
+
 --// Counts (card -> count) with one more for Card, as a new table.
 function Core.AddCard(Cards, Card)
     local Copy = table.clone(Cards)
@@ -173,7 +222,7 @@ return {
         local Player = Context.Player
 
         local POLL = 0.25
-        --// How far up from the marker label the popup's frame may be.
+        --// How far up from a "dropped" label the card's frame may be.
         local MAX_LEVELS = 6
 
         local Data = Settings.Data
@@ -190,9 +239,12 @@ return {
 
         --// Every text label (its text may be set later) -> true.
         local Labels = setmetatable({}, { __mode = "k" })
-        --// Popup frame -> its texts when last read, so each card is counted
-        --// once while the popup stays up.
+        --// Frame -> { [line or popup] = true } read there last time, so each
+        --// card is counted once while it stays on screen.
         local Seen = setmetatable({}, { __mode = "k" })
+        --// Label -> its text, once a "dropped" that could not be read was
+        --// printed for it.
+        local Unread = setmetatable({}, { __mode = "k" })
 
         local function IsText(Object)
             return Object:IsA("TextLabel") or Object:IsA("TextButton") or Object:IsA("TextBox")
@@ -218,55 +270,24 @@ return {
             return false
         end
 
-        --// The visible texts under Frame, top to bottom.
-        local function TextsIn(Frame)
-            local Found = {}
+        --// The visible text under Frame as lines, top to bottom: labels
+        --// side by side (one per word, say) are joined into one.
+        local function LinesIn(Frame)
+            local Items = {}
 
             for _, Object in ipairs(Frame:GetDescendants()) do
                 if IsText(Object) and Object.Text ~= "" and IsShown(Object) then
-                    table.insert(Found, Object)
+                    table.insert(Items, {
+                        Text = Object.Text,
+                        X = Object.AbsolutePosition.X,
+                        Y = Object.AbsolutePosition.Y,
+                        Width = Object.AbsoluteSize.X,
+                        Height = Object.AbsoluteSize.Y,
+                    })
                 end
             end
 
-            table.sort(Found, function(A, B)
-                if A.AbsolutePosition.Y ~= B.AbsolutePosition.Y then
-                    return A.AbsolutePosition.Y < B.AbsolutePosition.Y
-                end
-
-                return A.AbsolutePosition.X < B.AbsolutePosition.X
-            end)
-
-            local Texts = {}
-
-            for _, Label in ipairs(Found) do
-                table.insert(Texts, Label.Text)
-            end
-
-            return Texts
-        end
-
-        --// The smallest frame around Marker with a card name in it.
-        --// Frame, Card, Texts; nil when there is none.
-        local function FindPopup(Marker)
-            local Names = { Player.Name, Player.DisplayName }
-            local Node = Marker.Parent
-
-            for _ = 1, MAX_LEVELS do
-                if not Node or Node == PlayerGui or Node:IsA("LayerCollector") then
-                    return nil
-                end
-
-                local Texts = TextsIn(Node)
-                local Card = Core.ReadPopup(Texts, Names, Config.CARD_POPUP_MARKER)
-
-                if Card then
-                    return Node, Core.CardName(Card), Texts
-                end
-
-                Node = Node.Parent
-            end
-
-            return nil
+            return Core.GroupLines(Items)
         end
 
         local function Stop(Card)
@@ -305,54 +326,12 @@ return {
             end
         end
 
-        --// The dungeon line: Label's text, or its text with the labels
-        --// beside it (left to right) when the card is in a label of its own.
-        local function LineAround(Label)
-            local Parent = Label.Parent
-            local Beside = {}
-
-            for _, Object in ipairs(Parent and Parent:GetChildren() or {}) do
-                if IsText(Object) and Object.Text ~= "" and IsShown(Object) then
-                    table.insert(Beside, Object)
-                end
-            end
-
-            table.sort(Beside, function(A, B)
-                return A.AbsolutePosition.X < B.AbsolutePosition.X
-            end)
-
-            local Texts = {}
-
-            for _, Object in ipairs(Beside) do
-                table.insert(Texts, Core.CleanText(Object.Text))
-            end
-
-            return #Texts > 0 and table.concat(Texts, " ") or Label.Text
-        end
-
         --// False for the first look: what is on screen when the script
         --// starts (an old line in a drop feed) is remembered, not counted.
         local Primed = false
 
-        local function CheckLine(Label)
-            local Text = LineAround(Label)
-
-            if Seen[Label] == Text then
-                return
-            end
-
-            Seen[Label] = Text
-
-            local Owner, Card = Core.ReadDropLine(Label.Text, Config.CARD_LINE_MARKER)
-
-            if not Card then
-                Owner, Card = Core.ReadDropLine(Text, Config.CARD_LINE_MARKER)
-            end
-
-            if not Card then
-                print("[Card] Line not read: " .. Core.CleanText(Text))
-                return
-            end
+        local function OnLine(Line, Owner, Card)
+            print("[Card] Line: " .. Line)
 
             if not Primed then
                 print(string.format("[Card] Already on screen: %s dropped for %s", Card, Owner))
@@ -365,30 +344,91 @@ return {
             end
         end
 
+        --// What Frame shows: { [key] = handler } for every card line and a
+        --// card popup in it (nil when none), and its lines.
+        local function ReadFrame(Frame)
+            local Lines = LinesIn(Frame)
+            local Found = {}
+
+            for _, Line in ipairs(Lines) do
+                local Owner, Card = Core.ReadDropLine(Line, Config.CARD_LINE_MARKER)
+
+                if Card then
+                    Found["line:" .. Line] = function()
+                        OnLine(Line, Owner, Card)
+                    end
+                end
+            end
+
+            local Card = Core.ReadPopup(Lines, { Player.Name, Player.DisplayName }, Config.CARD_POPUP_MARKER)
+
+            if Card then
+                Found["popup:" .. table.concat(Lines, "\n")] = function()
+                    print("[Card] Popup: " .. table.concat(Lines, " | "))
+
+                    if Primed then
+                        OnCard(Core.CardName(Card))
+                    end
+                end
+            end
+
+            return next(Found) and Found or nil, Lines
+        end
+
+        --// From Label up: the first frame with a card line or popup in it.
+        --// Each card there is handled once while it stays on screen.
+        local function CheckAround(Label)
+            local Node = Label.Parent
+            local Lines
+
+            for _ = 1, MAX_LEVELS do
+                if not Node or Node == PlayerGui or Node:IsA("LayerCollector") then
+                    break
+                end
+
+                local Found
+                Found, Lines = ReadFrame(Node)
+
+                if Found then
+                    local Before = Seen[Node] or {}
+                    local Now = {}
+
+                    for Key, Handle in pairs(Found) do
+                        Now[Key] = true
+
+                        if not Before[Key] then
+                            Handle()
+                        end
+                    end
+
+                    Seen[Node] = Now
+                    Unread[Label] = nil
+                    return
+                end
+
+                Node = Node.Parent
+            end
+
+            --// Printed once per text, to see what the game shows instead.
+            if Unread[Label] ~= Label.Text then
+                Unread[Label] = Label.Text
+                print(string.format("[Card] Saw %q but read no card <%s>", Core.CleanText(Label.Text), Label:GetFullName()))
+                print("[Card]    around it: " .. table.concat(Lines or {}, " | "))
+            end
+        end
+
         local function Check()
             for Label in pairs(Labels) do
                 if not Label:IsDescendantOf(PlayerGui) then
                     Labels[Label] = nil
-                elseif Core.IsMarker(Label.Text, Config.CARD_LINE_MARKER) and IsShown(Label) then
-                    CheckLine(Label)
-                elseif Core.IsMarker(Label.Text, Config.CARD_POPUP_MARKER) and IsShown(Label) then
-                    local Frame, Card, Texts = FindPopup(Label)
-                    local Signature = Frame and table.concat(Texts, "\n")
-
-                    if Frame and Seen[Frame] ~= Signature then
-                        Seen[Frame] = Signature
-                        print("[Card] Popup: " .. table.concat(Texts, " | "))
-
-                        if Primed then
-                            OnCard(Card)
-                        end
-                    end
+                elseif Core.IsMarker(Label.Text, Config.CARD_DROP_WORD) and IsShown(Label) then
+                    CheckAround(Label)
                 end
             end
 
             Primed = true
 
-            --// A popup or line no longer shown may show the same card again.
+            --// A card no longer shown may show again.
             for Frame in pairs(Seen) do
                 if not Frame:IsDescendantOf(PlayerGui) or not IsShown(Frame) then
                     Seen[Frame] = nil
