@@ -24,6 +24,10 @@ return {
         local SECTION_HEADER = 38
         local ROW_HEIGHT = 32
         local CORNER_ARM = 16
+        --// Room on each side of a page / list row, for the 1px borders
+        --// drawn outside the rows and for the scrollbar.
+        local PAGE_SIDE = 10
+        local LIST_SIDE = 4
 
         local Kit = { Name = "UIKit", THEME = THEME, ROW_HEIGHT = ROW_HEIGHT }
 
@@ -334,14 +338,20 @@ return {
                 Parent = Parent,
             })
 
-            Create("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder, Parent = List })
-            --// Room for the rows' 1px borders, drawn outside them.
-            Create("UIPadding", {
-                PaddingLeft = UDim.new(0, 1), PaddingRight = UDim.new(0, 4),
-                PaddingTop = UDim.new(0, 1), PaddingBottom = UDim.new(0, 1),
+            --// The rows go in a plain frame inset from the list's sides:
+            --// a ScrollingFrame ignores UIPadding's right side, so rows
+            --// sized to it ran under the scrollbar and the border.
+            local Rows = Create("Frame", {
+                Size = UDim2.new(1, -(LIST_SIDE * 2), 0, 0),
+                Position = UDim2.fromOffset(LIST_SIDE, 1),
+                AutomaticSize = Enum.AutomaticSize.Y,
+                BackgroundTransparency = 1,
                 Parent = List,
             })
-            return List
+
+            Create("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder, Parent = Rows })
+            Create("UIPadding", { PaddingBottom = UDim.new(0, 2), Parent = Rows })
+            return Rows
         end
 
         --// The UIScale on Object and its ancestors, multiplied: how much
@@ -567,9 +577,10 @@ return {
                 Parent = Frame,
             })
 
+            --// Top and bottom only: a ScrollingFrame ignores the right side
+            --// of UIPadding, so each page is inset itself (AddTab).
             Create("UIPadding", {
-                PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10),
-                PaddingTop = UDim.new(0, 10), PaddingBottom = UDim.new(0, 10),
+                PaddingTop = UDim.new(0, PAGE_SIDE), PaddingBottom = UDim.new(0, PAGE_SIDE),
                 Parent = Content,
             })
 
@@ -655,7 +666,8 @@ return {
                 })
 
                 Tab.Page = Create("Frame", {
-                    Size = UDim2.new(1, 0, 0, 0),
+                    Size = UDim2.new(1, -(PAGE_SIDE * 2), 0, 0),
+                    Position = UDim2.fromOffset(PAGE_SIDE, 0),
                     AutomaticSize = Enum.AutomaticSize.Y,
                     BackgroundTransparency = 1,
                     Visible = false,
