@@ -337,8 +337,7 @@ return {
         --// ◇ TITLE / subtitle, then Holder for the rows.
         function Kit.Section(Page, Name, Subtitle, Order)
             local Frame = Create("Frame", {
-                Size = UDim2.new(1, 0, 0, 0),
-                AutomaticSize = Enum.AutomaticSize.Y,
+                Size = UDim2.new(1, 0, 0, SECTION_HEADER),
                 BackgroundColor3 = THEME.Panel,
                 BackgroundTransparency = 0.1,
                 BorderSizePixel = 0,
@@ -347,14 +346,13 @@ return {
             })
 
             Widgets.Stroke(Frame, THEME.BorderDim, 0.1)
+            --// No UIListLayout on Frame: the corner marks (a full-size
+            --// child) would be laid out as a row and push the rest out.
             Kit.Corners(Frame)
-
-            Create("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Parent = Frame })
 
             local Header = Create("Frame", {
                 Size = UDim2.new(1, 0, 0, SECTION_HEADER),
                 BackgroundTransparency = 1,
-                LayoutOrder = 1,
                 Parent = Frame,
             })
 
@@ -389,9 +387,9 @@ return {
 
             local Holder = Create("Frame", {
                 Size = UDim2.new(1, 0, 0, 0),
+                Position = UDim2.fromOffset(0, SECTION_HEADER),
                 AutomaticSize = Enum.AutomaticSize.Y,
                 BackgroundTransparency = 1,
-                LayoutOrder = 2,
                 Parent = Frame,
             })
 
@@ -401,6 +399,15 @@ return {
                 PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 9),
                 Parent = Holder,
             })
+
+            --// Sized from the rows, not AutomaticSize: the corner marks are
+            --// sized by scale and would make it measure itself.
+            local function Fit()
+                Frame.Size = UDim2.new(1, 0, 0, SECTION_HEADER + Holder.AbsoluteSize.Y)
+            end
+
+            Lifetime.Connect(Holder:GetPropertyChangedSignal("AbsoluteSize"), Fit)
+            Fit()
 
             return { Frame = Frame, Holder = Holder }
         end
