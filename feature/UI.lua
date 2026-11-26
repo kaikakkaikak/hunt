@@ -6,7 +6,9 @@
 --            (flies into each so its monsters spawn), collects the boxes,
 --            dodges the boss's skills, flies into its green safe zone and
 --            hits the boss from behind; and the miniboss / boss points it
---            flies to after the pillar (stand there and press SET).
+--            flies to after the pillar (stand there and press SET); and the
+--            waypoint route (ADD WAYPOINT HERE, each with its wait / jump,
+--            reorder, remove) that scenarios read from DungeonWaypoints.
 -- The status line shows the open page's feature; Console is on both.
 --
 -- The "-" button shrinks it to a bar with only the selected boss (or the
@@ -14,7 +16,7 @@
 -- choice is saved, so it stays small across hops.
 return {
     Name = "UI",
-    Dependencies = {"Config", "Settings", "AutoHunt", "AutoDungeon", "DungeonPoints", "Widgets", "ConsolePanel"},
+    Dependencies = {"Config", "Settings", "AutoHunt", "AutoDungeon", "DungeonPoints", "DungeonWaypoints", "Widgets", "ConsolePanel"},
 
     Start = function(Context)
         local Config = Context.Config
@@ -22,6 +24,7 @@ return {
         local AutoHunt = Context.AutoHunt
         local AutoDungeon = Context.AutoDungeon
         local DungeonPoints = Context.DungeonPoints
+        local DungeonWaypoints = Context.DungeonWaypoints
         local Widgets = Context.Widgets
         local ConsolePanel = Context.ConsolePanel
         local Lifetime = Context.Lifetime
@@ -34,6 +37,8 @@ return {
         local SMALL_BUTTON = 26
         local NAV_HEIGHT = 26
         local LIST_HEIGHT = 150
+        local WAYPOINT_LIST_HEIGHT = 130
+        local WAYPOINT_ROW = 22
         local STATUS_REFRESH = 0.25
 
         local Data = Settings.Data
@@ -199,6 +204,33 @@ return {
         local SetBoss = Widgets.Button(DungeonPage, "", 8)
         local ClearPoints = Widgets.Button(DungeonPage, "CLEAR POINTS", 9)
 
+        local WaypointTitle = Label(DungeonPage, {
+            Size = UDim2.new(1, 0, 0, 18),
+            TextColor3 = COLOR.Text,
+            Font = Enum.Font.GothamMedium,
+            TextSize = 13,
+            LayoutOrder = 10,
+        })
+
+        local WaypointTools = Row(DungeonPage, Widgets.ROW_HEIGHT, 11)
+        local AddWaypoint = Widgets.Button(WaypointTools, "ADD WAYPOINT HERE", 1, UDim2.new(0.62, -2, 1, 0))
+        local WaypointMarkers = Widgets.Button(WaypointTools, "", 2, UDim2.new(0.38, -2, 1, 0))
+
+        local WaypointList = Create("ScrollingFrame", {
+            Size = UDim2.new(1, 0, 0, WAYPOINT_LIST_HEIGHT),
+            CanvasSize = UDim2.new(),
+            AutomaticCanvasSize = Enum.AutomaticSize.Y,
+            ScrollBarThickness = 4,
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            LayoutOrder = 12,
+            Parent = DungeonPage,
+        })
+
+        Create("UIListLayout", { Padding = UDim.new(0, 3), SortOrder = Enum.SortOrder.LayoutOrder, Parent = WaypointList })
+
+        local ClearWaypoints = Widgets.Button(DungeonPage, "CLEAR WAYPOINTS", 13)
+
         local ConsoleButton = Widgets.Button(Window, "CONSOLE", 5)
 
         local Pages = { hunt = HuntPage, dungeon = DungeonPage }
@@ -302,6 +334,8 @@ return {
             PaintCheck(Backstab, "HIT BOSS FROM BEHIND", Data.DungeonBackstab)
             PaintPoint(SetMiniboss, "Miniboss")
             PaintPoint(SetBoss, "Boss")
+            WaypointMarkers.Text = "MARKERS: " .. (Data.DungeonWaypointMarkers and "ON" or "OFF")
+            WaypointMarkers.BackgroundColor3 = Data.DungeonWaypointMarkers and COLOR.On or COLOR.Row
             --// The compact bar's button stops whichever is running.
             PaintRun(CompactRun, Data.Running or Data.Dungeon, "PLAY")
         end
@@ -335,6 +369,100 @@ return {
 
             From.Visible = false
             To.Visible = true
+        end
+
+        ------------------------------------------------------------------------
+        --// Waypoint list: one row per waypoint, rebuilt when the route changes
+        ------------------------------------------------------------------------
+
+        local BuiltVersion
+        local WaypointConnections = {}
+
+        local function SmallButton(Parent, Text, Order, Width)
+            local Button = Widgets.Button(Parent, Text, Order, UDim2.fromOffset(Width, WAYPOINT_ROW))
+            Button.TextSize = 12
+            return Button
+        end
+
+        local function OnPress(Button, Callback)
+            table.insert(WaypointConnections, Lifetime.Connect(Button.Activated, Callback))
+        end
+
+        --// #NN, wait seconds (typed), JUMP, up, down, remove.
+        local function WaypointRow(Index, Point)
+            local Line = Row(WaypointList, WAYPOINT_ROW, Index)
+
+            Label(Line, {
+                Size = UDim2.fromOffset(28, WAYPOINT_ROW),
+                TextColor3 = COLOR.Text,
+                Font = Enum.Font.GothamMedium,
+                TextSize = 12,
+                Text = string.format("#%02d", Index),
+                LayoutOrder = 1,
+            })
+
+            local Wait = Create("TextBox", {
+                Size = UDim2.fromOffset(40, WAYPOINT_ROW),
+                BackgroundColor3 = COLOR.Row,
+                TextColor3 = COLOR.Text,
+                PlaceholderText = "wait",
+                Font = Enum.Font.Gotham,
+                TextSize = 12,
+                Text = tostring(Point.Wait) .. "s",
+                ClearTextOnFocus = false,
+                LayoutOrder = 2,
+                Parent = Line,
+            })
+
+            Widgets.Corner(Wait)
+
+            table.insert(WaypointConnections, Lifetime.Connect(Wait.FocusLost, function()
+                local Seconds = tonumber((string.gsub(Wait.Text, "s", "")))
+
+                if Seconds then
+                    DungeonWaypoints.SetWait(Index, Seconds)
+                else
+                    Wait.Text = tostring(Point.Wait) .. "s"
+                end
+            end))
+
+            local Jump = SmallButton(Line, "JUMP", 3, 40)
+            Jump.BackgroundColor3 = Point.Jump and COLOR.On or COLOR.Row
+            OnPress(Jump, function() DungeonWaypoints.ToggleJump(Index) end)
+
+            OnPress(SmallButton(Line, "^", 4, 22), function() DungeonWaypoints.Move(Index, -1) end)
+            OnPress(SmallButton(Line, "v", 5, 22), function() DungeonWaypoints.Move(Index, 1) end)
+
+            local Remove = SmallButton(Line, "X", 6, 22)
+            Remove.BackgroundColor3 = COLOR.Off
+            OnPress(Remove, function() DungeonWaypoints.Remove(Index) end)
+        end
+
+        local function PaintWaypoints()
+            if BuiltVersion == DungeonWaypoints.Version then
+                return
+            end
+
+            BuiltVersion = DungeonWaypoints.Version
+
+            for _, Connection in ipairs(WaypointConnections) do
+                Connection:Disconnect()
+            end
+
+            table.clear(WaypointConnections)
+
+            for _, Child in ipairs(WaypointList:GetChildren()) do
+                if Child:IsA("Frame") then
+                    Child:Destroy()
+                end
+            end
+
+            local List = Data.DungeonWaypoints
+            WaypointTitle.Text = string.format("WAYPOINTS: %d", #List)
+
+            for Index, Point in ipairs(List) do
+                WaypointRow(Index, Point)
+            end
         end
 
         ------------------------------------------------------------------------
@@ -391,6 +519,21 @@ return {
             PaintControls()
         end)
 
+        Lifetime.Connect(AddWaypoint.Activated, function()
+            DungeonWaypoints.AddHere()
+            PaintWaypoints()
+        end)
+
+        Lifetime.Connect(WaypointMarkers.Activated, function()
+            DungeonWaypoints.SetMarkers(not Data.DungeonWaypointMarkers)
+            PaintControls()
+        end)
+
+        Lifetime.Connect(ClearWaypoints.Activated, function()
+            DungeonWaypoints.Clear()
+            PaintWaypoints()
+        end)
+
         Lifetime.Connect(DungeonRun.Activated, function()
             AutoDungeon:SetRunning(not Data.Dungeon)
             PaintControls()
@@ -442,6 +585,7 @@ return {
         PaintAllBosses()
         PaintKills()
         PaintControls()
+        PaintWaypoints()
         ShowTab()
         ApplySize()
 
@@ -452,6 +596,8 @@ return {
                 PaintAllBosses()
                 PaintKills()
                 PaintControls()
+                --// Picks up changes made from the console.
+                PaintWaypoints()
                 task.wait(STATUS_REFRESH)
             end
         end)

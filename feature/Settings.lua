@@ -64,6 +64,10 @@ return {
                 DungeonBackstab = true,
                 --// Points set in the UI: Miniboss / Boss -> { X, Y, Z }.
                 DungeonPoints = {},
+                --// Route set in the UI: { X, Y, Z, Wait, Jump } in order
+                --// (cleaned by DungeonWaypoints), and its markers shown.
+                DungeonWaypoints = {},
+                DungeonWaypointMarkers = true,
                 --// The UI page open: "hunt" or "dungeon".
                 Tab = "hunt",
             },
@@ -106,7 +110,11 @@ return {
                 Data.Compact = Saved.Compact
             end
 
-            for _, Key in ipairs({ "Dungeon", "DungeonRooms", "DungeonLoot", "DungeonDodge", "DungeonSafeZone", "DungeonBackstab" }) do
+            if type(Saved.DungeonWaypoints) == "table" then
+                Data.DungeonWaypoints = Saved.DungeonWaypoints
+            end
+
+            for _, Key in ipairs({ "Dungeon", "DungeonRooms", "DungeonLoot", "DungeonDodge", "DungeonSafeZone", "DungeonBackstab", "DungeonWaypointMarkers" }) do
                 if type(Saved[Key]) == "boolean" then
                     Data[Key] = Saved[Key]
                 end

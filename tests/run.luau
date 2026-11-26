@@ -24,6 +24,7 @@ local TargetCore = LoadSpec("feature/DungeonTargets.lua").Core
 local RoomCore = LoadSpec("feature/DungeonRooms.lua").Core
 local EndCore = LoadSpec("feature/DungeonEnd.lua").Core
 local PointCore = LoadSpec("feature/DungeonPoints.lua").Core
+local WaypointCore = LoadSpec("feature/DungeonWaypoints.lua").Core
 
 local Passed, Failed = 0, 0
 
@@ -841,6 +842,78 @@ Test("door prompts by keyword", function()
     Equal(TargetCore.IsDoorText({ "ProximityPrompt", "Open", "", "Door", "BossRoom" }, Cfg), true, "door")
     Equal(TargetCore.IsDoorText({ "ProximityPrompt", "Talk", "", "NPC" }, Cfg), false, "not a door")
     Equal(TargetCore.IsDoorText({ "Talk" }, With({ DUNGEON_DOOR_KEYWORDS = {} })), true, "no keywords: any")
+end)
+
+------------------------------------------------------------------------
+--// DungeonWaypoints.Core
+------------------------------------------------------------------------
+
+Test("a waypoint is added last, rounded, with no wait or jump", function()
+    local Start = {}
+    local List = WaypointCore.Add(Start, 1.23456, -2.5, 3)
+
+    Equal(#Start, 0, "the old list is unchanged")
+    Equal(#List, 1, "count")
+    Equal(List[1].X, 1.23, "x rounded")
+    Equal(List[1].Y, -2.5, "y")
+    Equal(List[1].Wait, 0, "wait")
+    Equal(List[1].Jump, false, "jump")
+    Equal(WaypointCore.Add(List, 9, 9, 9)[2].X, 9, "second goes last")
+end)
+
+Test("waypoints move with their wait and jump, not past either end", function()
+    local List = WaypointCore.SetJump(WaypointCore.SetWait(WaypointCore.Add(WaypointCore.Add({}, 1, 0, 0), 2, 0, 0), 1, 5), 1, true)
+    local Moved = WaypointCore.Move(List, 1, 1)
+
+    Equal(Moved[1].X, 2, "swapped")
+    Equal(Moved[2].X, 1, "swapped back")
+    Equal(Moved[2].Wait, 5, "wait went with it")
+    Equal(Moved[2].Jump, true, "jump went with it")
+    Equal(List[1].X, 1, "the old list is unchanged")
+    Equal(WaypointCore.Move(List, 1, -1)[1].X, 1, "first cannot go up")
+    Equal(WaypointCore.Move(List, 2, 1)[2].X, 2, "last cannot go down")
+end)
+
+Test("waypoints are removed by index", function()
+    local List = WaypointCore.Add(WaypointCore.Add({}, 1, 0, 0), 2, 0, 0)
+
+    Equal(#WaypointCore.Remove(List, 1), 1, "one left")
+    Equal(WaypointCore.Remove(List, 1)[1].X, 2, "the other one")
+    Equal(#WaypointCore.Remove(List, 5), 2, "no such waypoint")
+end)
+
+Test("a wait is kept between 0 and the most", function()
+    local List = WaypointCore.Add({}, 0, 0, 0)
+
+    Equal(WaypointCore.SetWait(List, 1, -3)[1].Wait, 0, "negative")
+    Equal(WaypointCore.SetWait(List, 1, 99999)[1].Wait, WaypointCore.MAX_WAIT, "too long")
+    Equal(WaypointCore.SetWait(List, 1, 0 / 0)[1].Wait, 0, "nan")
+    Equal(WaypointCore.SetWait(List, 1, 2.5)[1].Wait, 2.5, "fraction")
+end)
+
+Test("a saved route keeps only valid waypoints", function()
+    local List = WaypointCore.CleanList({
+        { X = 1, Y = 2, Z = 3, Wait = 4, Jump = true },
+        { X = "1", Y = 2, Z = 3 },
+        "junk",
+        { X = 5, Y = 6, Z = 7, Wait = -1, Jump = "yes" },
+    })
+
+    Equal(#List, 2, "count")
+    Equal(List[1].Wait, 4, "wait")
+    Equal(List[1].Jump, true, "jump")
+    Equal(List[2].X, 5, "second")
+    Equal(List[2].Wait, 0, "bad wait")
+    Equal(List[2].Jump, false, "bad jump")
+    Equal(#WaypointCore.CleanList(nil), 0, "no save")
+end)
+
+Test("a route is printed as Lua source", function()
+    local Text = WaypointCore.Format(WaypointCore.Add({}, 1, 2, 3))
+    local Parsed = luau.load("return " .. Text)()
+
+    Equal(Parsed[1].Z, 3, "z")
+    Equal(Parsed[1].Jump, false, "jump")
 end)
 
 print(string.format("%d passed, %d failed", Passed, Failed))
