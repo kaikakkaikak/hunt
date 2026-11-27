@@ -36,7 +36,8 @@ return {
 
         local Data = Settings.Data
         local DungeonEntry = { Name = "DungeonEntry" }
-        local S = { LeaveLogged = false, LastLeave = -math.huge, Teleporting = false }
+        local S = { LeaveLogged = false, LastLeave = -math.huge, Teleporting = false, TeleportSince = nil }
+        local TeleportService = game:GetService("TeleportService")
 
         local function Log(Text)
             print("[Entry] " .. Text)
@@ -66,10 +67,37 @@ return {
             end)
         end
 
+        local function SetTeleporting(Teleporting)
+            if Teleporting and not S.Teleporting then
+                S.TeleportSince = os.clock()
+            end
+
+            S.Teleporting = Teleporting
+        end
+
         Lifetime.Connect(Player.OnTeleport, function(State)
             Log("Teleport " .. tostring(State))
-            S.Teleporting = State ~= Enum.TeleportState.Failed
+            SetTeleporting(State ~= Enum.TeleportState.Failed)
         end)
+
+        --// A failed teleport often only shows here, not in OnTeleport.
+        Lifetime.Connect(TeleportService.TeleportInitFailed, function(Who, Result, Message)
+            if Who == Player then
+                Log("Teleport failed: " .. tostring(Result) .. " " .. tostring(Message))
+                SetTeleporting(false)
+            end
+        end)
+
+        --// Teleporting for longer than TELEPORT_TIMEOUT: it is not coming.
+        local function TeleportStalled()
+            if S.Teleporting and os.clock() - S.TeleportSince >= Config.TELEPORT_TIMEOUT then
+                Log("No teleport after " .. Config.TELEPORT_TIMEOUT .. "s: trying again")
+                SetTeleporting(false)
+                return true
+            end
+
+            return false
+        end
 
         --// In a dungeon server: never try to enter from there.
         function DungeonEntry.InDungeonPlace()
@@ -200,7 +228,7 @@ return {
 
             --// Teleporting: wait here for it, the script ends with it.
             WaitFor(function() return not S.Teleporting end, Config.TELEPORT_TIMEOUT)
-            S.Teleporting = false
+            SetTeleporting(false)
         end
 
         ------------------------------------------------------------------------
@@ -264,6 +292,8 @@ return {
         --// Presses Leave Dungeon (and its confirm), every DUNGEON_LEAVE_RETRY
         --// seconds until the teleport. SetStatus shows where it is.
         function DungeonEntry.Leave(SetStatus)
+            TeleportStalled()
+
             if S.Teleporting then
                 SetStatus("LEAVING (TELEPORTING)")
                 return task.wait(POLL)
@@ -288,8 +318,12 @@ return {
                 return
             end
 
+            --// Found again: if it goes missing after this press, the
+            --// buttons are listed again.
+            S.LeaveLogged = false
+            S.LeavePresses = (S.LeavePresses or 0) + 1
             AutoHunt:QueueReload()
-            SetStatus("PRESSING LEAVE DUNGEON")
+            SetStatus("PRESSING LEAVE DUNGEON (try " .. S.LeavePresses .. ")")
             Log("Leave: " .. Button:GetFullName() .. " via " .. tostring(GuiClick.Click(Button)))
 
             local Confirm
