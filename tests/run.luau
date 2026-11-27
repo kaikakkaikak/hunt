@@ -1123,6 +1123,28 @@ Test("monster and box steps leave pillars for later", function()
     Equal(RouteCore.IsStepTarget("clear", "mob", 999, false, Cfg), false, "monster far")
 end)
 
+Test("after dying, back along the passed waypoints from the nearest one", function()
+    local Route = RouteCore.BuildRoute("easy", true, WP)
+    local Points = {}
+
+    for Index = 1, 17 do
+        Points[Index] = { X = Index * 10, Y = 0, Z = 0 }
+    end
+
+    --// Died at the miniboss (step 11), back to life next to waypoint 6.
+    local Path = RouteCore.ReturnPath(Route, 11, Points, { X = 61, Y = 0, Z = 0 })
+    Equal(table.concat(Path, ","), "6,7,8,9,14", "from the nearest passed waypoint")
+
+    --// Back to life at the start: the whole way.
+    Path = RouteCore.ReturnPath(Route, 3, Points, { X = 0, Y = 0, Z = 0 })
+    Equal(table.concat(Path, ","), "1,12,2", "from the start")
+
+    --// A waypoint not set is left out.
+    Points[12] = nil
+    Path = RouteCore.ReturnPath(Route, 3, Points, { X = 0, Y = 0, Z = 0 })
+    Equal(table.concat(Path, ","), "1,2", "unset left out")
+end)
+
 Test("cards are counted whatever the name's case and spacing", function()
     Equal(RouteCore.CountCard({ ["Potion Witch"] = 1, ["potion_witch"] = 2, ["Brown Bear"] = 4 }, "Potion Witch"), 3, "count")
     Equal(RouteCore.CountCard({}, "Potion Witch"), 0, "none")

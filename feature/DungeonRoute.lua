@@ -67,6 +67,37 @@ function Core.BuildRoute(Mode, Loot, Wp)
     return Route
 end
 
+--// After dying: the waypoints to fly back through to step Index, as
+--// waypoint numbers. Points = { [waypoint number] = { X, Y, Z } } (a
+--// waypoint not set is left out), From = where we came back to life. The
+--// way back follows the route's own waypoints (the path walked when they
+--// were set), starting at the passed one nearest to From, so a respawn
+--// part way in does not go back to the start.
+function Core.ReturnPath(Route, Index, Points, From)
+    local Passed = {}
+
+    for StepIndex = 1, math.min(Index, #Route) do
+        local Waypoint = Route[StepIndex].Waypoint
+
+        if Points[Waypoint] and Passed[#Passed] ~= Waypoint then
+            table.insert(Passed, Waypoint)
+        end
+    end
+
+    local Start, Nearest = 1, math.huge
+
+    for Position, Waypoint in ipairs(Passed) do
+        local Point = Points[Waypoint]
+        local Gap = (Point.X - From.X) ^ 2 + (Point.Y - From.Y) ^ 2 + (Point.Z - From.Z) ^ 2
+
+        if Gap < Nearest then
+            Start, Nearest = Position, Gap
+        end
+    end
+
+    return table.move(Passed, Start, #Passed, 1, {})
+end
+
 --// The highest waypoint number a route in the dungeon uses.
 function Core.MaxWaypoint(Route)
     local Max = 0
@@ -147,6 +178,8 @@ return {
         local DungeonWaypoints = Context.DungeonWaypoints
         local DungeonTargets = Context.DungeonTargets
         local SafeMove = Context.SafeMove
+        local Player = Context.Player
+        local Lifetime = Context.Lifetime
         local TargetCore = DungeonTargets.Core
 
         local Data = Settings.Data
@@ -202,6 +235,7 @@ return {
             S.Route = Build()
             S.CardBase = WitchCards()
             S.CardCheckSince, S.GotCard, S.Leaving = nil, false, false
+            S.Respawned, S.Return = false, nil
             Log(string.format("Mode %s: %d steps", Mode(), #S.Route))
             StartStep(1)
         end
@@ -294,9 +328,62 @@ return {
 
         --// One step of the route. Driver: AutoDungeon's Fight, UsePrompt,
         --// OpenDoor, FlyTo, Wait, Leave, CanTryPrompt, CurrentModel, PillarId.
+        --// Died: back along the route's waypoints to the step we were on.
+        Lifetime.Connect(Player.CharacterAdded, function()
+            if Data.Dungeon then
+                S.Respawned = true
+            end
+        end)
+
+        local function PlanReturn(Position)
+            local Points = {}
+
+            for Index = 1, DungeonWaypoints.Count() do
+                local Waypoint = DungeonWaypoints.Get(Index)
+                Points[Index] = { X = Waypoint.Position.X, Y = Waypoint.Position.Y, Z = Waypoint.Position.Z }
+            end
+
+            S.Return = Core.ReturnPath(S.Route, S.Index, Points, { X = Position.X, Y = Position.Y, Z = Position.Z })
+            local Step = S.Route[S.Index]
+            Log(string.format("Died: back to %s via waypoints %s", Step and Step.Label or "the route",
+                table.concat(S.Return, ", ")))
+        end
+
+        --// True while flying back after dying.
+        local function Return(Driver)
+            local Waypoint = S.Return and S.Return[1] and DungeonWaypoints.Get(S.Return[1])
+
+            if not Waypoint then
+                if S.Return then
+                    S.Return = nil
+                    --// The step starts over from its waypoint.
+                    S.Arrived, S.ArrivedAt, S.QuietSince, S.Blocked = false, nil, nil, 0
+                end
+
+                return false
+            end
+
+            local Result = Driver.FlyTo(Waypoint.Position, "GOING BACK (WP " .. Waypoint.Index .. ")")
+
+            if Result == "arrived" then
+                table.remove(S.Return, 1)
+            end
+
+            return true
+        end
+
         function DungeonRoute.Step(Driver, Position, Targets, Hazards)
             if S.Leaving then
                 return Driver.Leave()
+            end
+
+            if S.Respawned then
+                S.Respawned = false
+                PlanReturn(Position)
+            end
+
+            if Return(Driver) then
+                return
             end
 
             if CheckCard(Driver) or S.Leaving then

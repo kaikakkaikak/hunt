@@ -878,6 +878,15 @@ return {
             DungeonRoute.Reset()
         end
 
+        --// Dying can switch the game's auto off: look at it again.
+        Lifetime.Connect(Context.Player.CharacterAdded, function()
+            if Data.Dungeon then
+                print("[AutoDungeon] Back to life")
+                S.Target = nil
+                DungeonAttack.CheckSoon()
+            end
+        end)
+
         Lifetime.OnEnd(function()
             if Data.Dungeon then
                 GameAuto:Disable()
