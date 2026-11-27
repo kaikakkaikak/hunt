@@ -62,6 +62,9 @@ return {
                 DungeonSafeZone = true,
                 --// AutoDungeon hits the boss and miniboss from behind.
                 DungeonBackstab = true,
+                --// The route (DungeonRoute): "easy", "hard" or "card" (farm
+                --// the miniboss's card: leave and enter again until it drops).
+                DungeonMode = "easy",
                 --// Points set in the UI: Miniboss / Boss -> { X, Y, Z }.
                 DungeonPoints = {},
                 --// Route set in the UI: { X, Y, Z, Wait, Jump } in order
@@ -123,6 +126,10 @@ return {
                 if type(Saved[Key]) == "boolean" then
                     Data[Key] = Saved[Key]
                 end
+            end
+
+            if Saved.DungeonMode == "easy" or Saved.DungeonMode == "hard" or Saved.DungeonMode == "card" then
+                Data.DungeonMode = Saved.DungeonMode
             end
 
             if type(Saved.DungeonPoints) == "table" then

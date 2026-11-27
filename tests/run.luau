@@ -26,6 +26,7 @@ local EndCore = LoadSpec("feature/DungeonEnd.lua").Core
 local PointCore = LoadSpec("feature/DungeonPoints.lua").Core
 local WaypointCore = LoadSpec("feature/DungeonWaypoints.lua").Core
 local CardCore = LoadSpec("feature/CardTag.lua").Core
+local RouteCore = LoadSpec("feature/DungeonRoute.lua").Core
 
 local Passed, Failed = 0, 0
 
@@ -1037,6 +1038,73 @@ Test("lines are split by row and by a wide gap", function()
     Equal(Lines[2], "Weak", "far text on the same row is its own line")
     Equal(Lines[3], "DROPPED BY", "second row")
     Equal(CardCore.ReadPopup({ Lines[1], Lines[3], "ATK +25" }, {}, Cfg.CARD_POPUP_MARKER), "Whitefang Sabertooth", "popup")
+end)
+
+------------------------------------------------------------------------
+--// DungeonRoute.Core
+------------------------------------------------------------------------
+
+local function Describe(Route)
+    local Parts = {}
+
+    for _, Step in ipairs(Route) do
+        table.insert(Parts, Step.Kind .. Step.Waypoint)
+    end
+
+    return table.concat(Parts, " ")
+end
+
+local WP = Cfg.DUNGEON_ROUTE_WAYPOINTS
+
+Test("easy: monsters 1-5, pillars, miniboss, boss", function()
+    Equal(Describe(RouteCore.BuildRoute("easy", false, WP)),
+        "clear1 clear2 clear3 clear4 clear6 pillar7 pillar8 pillar9 miniboss14 boss17", "route")
+end)
+
+Test("hard adds monsters 6 and 7 after the pillars", function()
+    Equal(Describe(RouteCore.BuildRoute("hard", false, WP)),
+        "clear1 clear2 clear3 clear4 clear6 pillar7 pillar8 pillar9 clear10 clear11 miniboss14 boss17", "route")
+end)
+
+Test("card farm runs the easy route", function()
+    Equal(Describe(RouteCore.BuildRoute("card", false, WP)), Describe(RouteCore.BuildRoute("easy", false, WP)), "route")
+end)
+
+Test("boxes 1, 2 after monsters 1, 2 and boxes 3, 4 after the miniboss", function()
+    local Route = RouteCore.BuildRoute("easy", true, WP)
+    Equal(Describe(Route),
+        "clear1 box12 clear2 box13 clear3 clear4 clear6 pillar7 pillar8 pillar9 miniboss14 box15 box16 boss17", "route")
+    Equal(Route[2].Label, "BOX 1", "first box label")
+    Equal(Route[13].Label, "BOX 4", "last box label")
+end)
+
+Test("the route needs waypoints up to the boss's", function()
+    Equal(RouteCore.MaxWaypoint(RouteCore.BuildRoute("hard", true, WP)), 17, "max")
+end)
+
+Test("a monster step is done once quiet long enough after arriving", function()
+    local F = { Arrived = true, NearCount = 0, Quiet = Cfg.DUNGEON_ROUTE_QUIET, Waited = 5, SawMajor = false }
+    Truthy(RouteCore.IsStepDone("clear", F, Cfg), "quiet")
+    Equal(RouteCore.IsStepDone("clear", { Arrived = false, NearCount = 0, Quiet = 99, Waited = 0 }, Cfg), false, "not arrived")
+    Equal(RouteCore.IsStepDone("clear", { Arrived = true, NearCount = 1, Quiet = 99, Waited = 99 }, Cfg), false, "monster left")
+    Equal(RouteCore.IsStepDone("pillar", { Arrived = true, NearCount = 0, Quiet = 0, Waited = 9 }, Cfg), false, "just quiet")
+end)
+
+Test("the miniboss step waits for the miniboss, up to its limit", function()
+    local Quiet = { Arrived = true, NearCount = 0, Quiet = 10, Waited = 10, SawMajor = false }
+    Equal(RouteCore.IsStepDone("miniboss", Quiet, Cfg), false, "not seen yet")
+    Quiet.SawMajor = true
+    Truthy(RouteCore.IsStepDone("miniboss", Quiet, Cfg), "seen and dead")
+    Truthy(RouteCore.IsStepDone("miniboss", { Arrived = true, NearCount = 0, Quiet = 0, Waited = Cfg.DUNGEON_ROUTE_MAJOR_WAIT }, Cfg), "gave up")
+end)
+
+Test("the boss step never ends by itself", function()
+    Equal(RouteCore.IsStepDone("boss", { Arrived = true, NearCount = 0, Quiet = 999, Waited = 999, SawMajor = true }, Cfg), false, "boss")
+end)
+
+Test("cards are counted whatever the name's case and spacing", function()
+    Equal(RouteCore.CountCard({ ["Potion Witch"] = 1, ["potion_witch"] = 2, ["Brown Bear"] = 4 }, "Potion Witch"), 3, "count")
+    Equal(RouteCore.CountCard({}, "Potion Witch"), 0, "none")
 end)
 
 print(string.format("%d passed, %d failed", Passed, Failed))

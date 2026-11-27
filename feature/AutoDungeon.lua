@@ -28,7 +28,7 @@
 -- warning we stand in. With both off the fight goes on behind the boss.
 return {
     Name = "AutoDungeon",
-    Dependencies = {"Config", "Settings", "SafeMove", "SkillWatcher", "DungeonTargets", "DungeonRooms", "DungeonEnd", "DungeonAttack", "DungeonPoints", "DungeonDodge", "GameAuto", "AutoHunt"},
+    Dependencies = {"Config", "Settings", "SafeMove", "SkillWatcher", "DungeonTargets", "DungeonRooms", "DungeonEnd", "DungeonAttack", "DungeonPoints", "DungeonDodge", "DungeonRoute", "DungeonEntry", "GameAuto", "AutoHunt"},
 
     Start = function(Context)
         local Config = Context.Config
@@ -41,6 +41,8 @@ return {
         local DungeonAttack = Context.DungeonAttack
         local DungeonPoints = Context.DungeonPoints
         local DungeonDodge = Context.DungeonDodge
+        local DungeonRoute = Context.DungeonRoute
+        local DungeonEntry = Context.DungeonEntry
         local GameAuto = Context.GameAuto
         local AutoHunt = Context.AutoHunt
         local Lifetime = Context.Lifetime
@@ -515,6 +517,7 @@ return {
             S.RunRoot = DungeonTargets.GetRoot()
             DungeonRooms.Reset()
             DungeonPoints.Reset()
+            DungeonRoute.Reset()
         end
 
         --// A point set in the UI (the miniboss's, the boss's room).
@@ -567,6 +570,14 @@ return {
             end
 
             SafeMove.Release()
+
+            --// Card farm with the card: this was the last run.
+            if DungeonRoute.StopAtEnd() then
+                print("[AutoDungeon] Card farm done: got the card and cleared the run, stopping")
+                AutoDungeon:SetRunning(false)
+                return Idle("GOT THE CARD: STOPPED")
+            end
+
             local Button = DungeonEnd.FindReplay()
 
             if not Button then
@@ -628,10 +639,48 @@ return {
             S.Through = Through
         end
 
+        --// What DungeonRoute uses to fly, fight and collect.
+        local Driver = {
+            Fight = Fight,
+            OpenDoor = OpenDoor,
+            CanTryPrompt = CanTryPrompt,
+            UsePrompt = function(Prompt, Position, Label)
+                return UsePrompt(Prompt, Position, Label)
+            end,
+            FlyTo = function(Point, Label)
+                S.Target = nil
+                SafeMove.SetFacing(nil)
+                SetStatus(Label)
+                return SafeMove.StepToward(Point, Config.DUNGEON_ROOM_ARRIVE, S.Through)
+            end,
+            Wait = function(Text)
+                S.Target = nil
+                SetStatus(Text)
+                task.wait(IDLE_WAIT)
+            end,
+            Leave = function()
+                S.Target = nil
+                SafeMove.Release()
+                DungeonEntry.Leave(SetStatus)
+            end,
+            CurrentModel = function()
+                return S.Target and S.Target.Model
+            end,
+            PillarId = function()
+                return S.PillarId
+            end,
+        }
+
         local function Step()
             if not IsActive() then
                 SkillWatcher.SetEnabled(false)
                 return Idle(Lifetime.Alive and "STOPPED" or "UNLOADED")
+            end
+
+            --// On a normal server: walk to the gate and enter.
+            if not DungeonEntry.InDungeonPlace() then
+                SafeMove.Release()
+                return DungeonEntry.Enter(SetStatus, IsActive)
             end
 
             if not DungeonTargets.GetRoot() then
@@ -694,6 +743,13 @@ return {
                 end
 
                 return UsePrompt(Secret, Position, "COLLECTING THE SECRET CHEST")
+            end
+
+            --// With the waypoints set: the route (DungeonRoute) instead of
+            --// looking for rooms.
+            if DungeonRoute.IsActive() then
+                UpdateThrough(Targets)
+                return DungeonRoute.Step(Driver, Position, Targets, Hazards)
             end
 
             local Picked = TargetCore.Pick(Targets, Flat(Position), S.Target and S.Target.Model, Config, S.PillarId)
@@ -807,6 +863,19 @@ return {
                 SafeMove.Release()
                 GameAuto:Disable()
             end
+        end
+
+        local MODES = { easy = true, hard = true, card = true }
+
+        --// "easy", "hard" or "card": the route starts over in that mode.
+        function AutoDungeon:SetMode(Mode)
+            if not MODES[Mode] then
+                return
+            end
+
+            Data.DungeonMode = Mode
+            Settings:Save()
+            DungeonRoute.Reset()
         end
 
         Lifetime.OnEnd(function()

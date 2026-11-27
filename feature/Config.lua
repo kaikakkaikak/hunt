@@ -218,6 +218,64 @@ return {
             DUNGEON_REPLAY_CLICKS = 5,
             DUNGEON_DOOR_KEY = "E",
 
+            --// The route (DungeonRoute): which waypoint (its number in the
+            --// DUNGEON page's list) is what. Waypoint 5 is not used.
+            DUNGEON_ROUTE_WAYPOINTS = {
+                MOBS = { 1, 2, 3, 4, 6 },
+                PILLARS = { 7, 8, 9 },
+                --// Hard only, after the pillars.
+                HARD_MOBS = { 10, 11 },
+                --// With COLLECT BOXES on: box waypoint after monster N.
+                BOXES_AFTER_MOB = { [1] = 12, [2] = 13 },
+                MINIBOSS = 14,
+                BOXES_AFTER_MINIBOSS = { 15, 16 },
+                BOSS = 17,
+                --// Outside: where to stand to talk to the dungeon gate.
+                GATE = 18,
+            },
+            --// A step's targets: anything within this of its waypoint.
+            DUNGEON_ROUTE_RADIUS = 45,
+            --// A step is done once nothing near it was seen for this long
+            --// after getting there (monsters spawn once someone arrives).
+            DUNGEON_ROUTE_QUIET = 3,
+            --// The miniboss's step waits up to this for it to show.
+            DUNGEON_ROUTE_MAJOR_WAIT = 40,
+            --// A box is the nearest one within this of its waypoint; none
+            --// there after BOX_WAIT seconds: on with the route.
+            DUNGEON_ROUTE_BOX_RADIUS = 30,
+            DUNGEON_ROUTE_BOX_WAIT = 2,
+            --// A waypoint not reached after this many blocked legs is skipped.
+            DUNGEON_ROUTE_BLOCKED_SKIP = 25,
+
+            --// Card farm: the miniboss's card (as CardTag counts it, without
+            --// " Card"), and how long after the miniboss dies it may show.
+            DUNGEON_CARD_NAME = "Potion Witch",
+            DUNGEON_CARD_WAIT = 6,
+
+            --// Leaving: a button on screen with one of these texts, then
+            --// (if one shows) a confirm button with one of CONFIRM_TEXTS.
+            DUNGEON_LEAVE_TEXTS = { "leave dungeon", "leave" },
+            DUNGEON_LEAVE_CONFIRM_TEXTS = { "yes", "confirm", "leave", "ok" },
+            DUNGEON_LEAVE_RETRY = 5,
+
+            --// Entering from outside (DungeonEntry), as the game does it:
+            --// the gate keeper's prompt, then
+            --// Remotes.DungeonAction:FireServer("selectEnter", ID, difficulty).
+            DUNGEON_PLACE_ID = 100618538481971,
+            DUNGEON_REMOTES = "Remotes",
+            DUNGEON_ENTER_REMOTE = "DungeonAction",
+            DUNGEON_PROMPT_REMOTE = "DungeonPrompt",
+            DUNGEON_ENTER_ID = "halloween",
+            --// The game's difficulty per mode ("Hard" is "normal" to it).
+            DUNGEON_DIFFICULTY = { easy = "easy", hard = "normal", card = "easy" },
+            --// The gate's prompt: within GATE_RADIUS of waypoint GATE, under
+            --// a model with this name.
+            DUNGEON_GATE_NAME = "GateKeeper",
+            DUNGEON_GATE_RADIUS = 25,
+            --// After the enter call, the teleport may take this long (the
+            --// game counts down about 15 s first).
+            DUNGEON_ENTER_TIMEOUT = 45,
+
             --// Flying: WalkSpeed times this, this far above standing height,
             --// in legs of at most DUNGEON_STEP_STUDS. The wall check sweeps a
             --// box this size (X, Y, Z studs).

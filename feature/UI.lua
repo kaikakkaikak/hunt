@@ -92,12 +92,13 @@ return {
 
         local DungeonControl = Kit.Section(Dungeon.Page, "Control", "auto dungeon", 1)
         local RunDungeon = Kit.Button(DungeonControl.Holder, "", 1)
+        local DungeonMode = Kit.Button(DungeonControl.Holder, "", 2)
         local DungeonToggles = {
-            { Key = "DungeonRooms", Control = Kit.Toggle(DungeonControl.Holder, "Check rooms", 2) },
-            { Key = "DungeonLoot", Control = Kit.Toggle(DungeonControl.Holder, "Collect boxes", 3) },
-            { Key = "DungeonDodge", Control = Kit.Toggle(DungeonControl.Holder, "Dodge boss skills", 4) },
-            { Key = "DungeonSafeZone", Control = Kit.Toggle(DungeonControl.Holder, "Green safe zone", 5) },
-            { Key = "DungeonBackstab", Control = Kit.Toggle(DungeonControl.Holder, "Hit boss from behind", 6) },
+            { Key = "DungeonRooms", Control = Kit.Toggle(DungeonControl.Holder, "Check rooms", 3) },
+            { Key = "DungeonLoot", Control = Kit.Toggle(DungeonControl.Holder, "Collect boxes", 4) },
+            { Key = "DungeonDodge", Control = Kit.Toggle(DungeonControl.Holder, "Dodge boss skills", 5) },
+            { Key = "DungeonSafeZone", Control = Kit.Toggle(DungeonControl.Holder, "Green safe zone", 6) },
+            { Key = "DungeonBackstab", Control = Kit.Toggle(DungeonControl.Holder, "Hit boss from behind", 7) },
         }
 
         local Points = Kit.Section(Dungeon.Page, "Points", "flown to after the pillar", 2)
@@ -217,6 +218,10 @@ return {
             end
         end
 
+        --// The DUNGEON page's mode button goes round these.
+        local MODE_ORDER = { "easy", "hard", "card" }
+        local MODE_NAMES = { easy = "Easy", hard = "Hard", card = "Card farm (Potion Witch)" }
+
         local function PaintRun(Control, IsRunning, StartText, StopText)
             Control.SetText(IsRunning and StopText or StartText)
             Control.SetTone(IsRunning and "danger" or "accent")
@@ -238,6 +243,8 @@ return {
         local function PaintControls()
             PaintRun(RunHunt, Data.Running, "Start hunt", "Stop hunt")
             PaintRun(RunDungeon, Data.Dungeon, "Start dungeon", "Stop dungeon")
+            DungeonMode.SetText("Mode: " .. (MODE_NAMES[Data.DungeonMode] or "Easy"))
+            DungeonMode.SetTone(Data.DungeonMode == "card" and "accent" or nil)
             HopAfterKill.Set(Data.HopAfterKill)
 
             for _, Entry in ipairs(DungeonToggles) do
@@ -505,6 +512,19 @@ return {
         Lifetime.Connect(ClearWaypoints.Button.Activated, function()
             DungeonWaypoints.Clear()
             PaintWaypoints()
+        end)
+
+        Lifetime.Connect(DungeonMode.Button.Activated, function()
+            local Next = MODE_ORDER[1]
+
+            for Index, Mode in ipairs(MODE_ORDER) do
+                if Mode == Data.DungeonMode then
+                    Next = MODE_ORDER[Index % #MODE_ORDER + 1]
+                end
+            end
+
+            AutoDungeon:SetMode(Next)
+            PaintControls()
         end)
 
         Lifetime.Connect(RunDungeon.Button.Activated, function()

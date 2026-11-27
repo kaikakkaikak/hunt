@@ -298,7 +298,8 @@ return {
                 Stopped = true
             end
 
-            if Data.Dungeon then
+            --// Card farm decides itself: on to the boss, then stop.
+            if Data.Dungeon and Data.DungeonMode ~= "card" then
                 AutoDungeon:SetRunning(false)
                 Stopped = true
             end

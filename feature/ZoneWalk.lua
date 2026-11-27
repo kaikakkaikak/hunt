@@ -238,6 +238,8 @@ return {
         --// Walks to ZoneName. True once arrived; otherwise false, why, and
         --// "hijacked" when something else drove the character (the game's
         --// auto). Yields up to Config.ZONE_WALK_TIMEOUT.
+        local WalkInfo
+
         function ZoneWalk.WalkTo(ZoneName)
             local _, Info = ZoneWalk.FindZone(ZoneName)
 
@@ -246,6 +248,16 @@ return {
                 return false, ZoneName .. " not found in workspace" .. Streaming
             end
 
+            return WalkInfo(Info, ZoneName)
+        end
+
+        --// Walks to Position (a waypoint), the same way as to a zone:
+        --// arrived within Config.ZONE_ARRIVE_DISTANCE (X and Z).
+        function ZoneWalk.WalkToPoint(Position, Label)
+            return WalkInfo({ Center = Position }, Label or "the point")
+        end
+
+        function WalkInfo(Info, ZoneName)
             local Humanoid, Root = GetCharacter()
 
             if not Humanoid then

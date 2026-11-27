@@ -1,0 +1,354 @@
+-- DungeonRoute runs the dungeon along the waypoints set on the DUNGEON page
+-- (their numbers are in Config.DUNGEON_ROUTE_WAYPOINTS), one step at a time,
+-- in place of looking for rooms:
+--   monsters 1-5, pillars 1-3, (hard: monsters 6-7), the miniboss, the boss.
+-- With COLLECT BOXES on, a box step follows monster 1 and 2 (boxes 1, 2)
+-- and the miniboss (boxes 3, 4): the nearest box within
+-- DUNGEON_ROUTE_BOX_RADIUS of its waypoint (waypoints can be a bit off),
+-- skipped when there is none.
+--
+-- A step flies to its waypoint and fights what is near it (the same fight
+-- as before: AutoDungeon's), and is done once nothing near it has been
+-- seen for DUNGEON_ROUTE_QUIET seconds after arriving. The boss's step
+-- opens the door on the way and is never done: the boss dying ends the run
+-- (AutoDungeon's end chest and Replay).
+--
+-- Card farm (mode "card"): the easy route, and once the miniboss is dead,
+-- a look for its card (DUNGEON_CARD_NAME) for DUNGEON_CARD_WAIT seconds:
+--   got it: the run goes on to the boss, and stops after it (no Replay);
+--   no card: Leave Dungeon; outside, DungeonEntry walks back to the gate and
+--   enters again (a new dungeon server), and the loop goes on.
+local Core = {}
+
+--// Steps { Kind, Waypoint, Label } for Mode ("easy", "hard", "card")
+--// with or without the box steps (Loot), from Wp
+--// (Config.DUNGEON_ROUTE_WAYPOINTS). Kinds: "clear", "pillar", "box",
+--// "miniboss", "boss".
+function Core.BuildRoute(Mode, Loot, Wp)
+    local Route = {}
+    local Boxes = 0
+
+    local function Add(Kind, Waypoint, Label)
+        table.insert(Route, { Kind = Kind, Waypoint = Waypoint, Label = Label })
+    end
+
+    local function AddBox(Waypoint)
+        Boxes += 1
+        Add("box", Waypoint, "BOX " .. Boxes)
+    end
+
+    for Number, Waypoint in ipairs(Wp.MOBS) do
+        Add("clear", Waypoint, "MONSTERS " .. Number)
+
+        if Loot and Wp.BOXES_AFTER_MOB[Number] then
+            AddBox(Wp.BOXES_AFTER_MOB[Number])
+        end
+    end
+
+    for Number, Waypoint in ipairs(Wp.PILLARS) do
+        Add("pillar", Waypoint, "PILLAR " .. Number)
+    end
+
+    if Mode == "hard" then
+        for Number, Waypoint in ipairs(Wp.HARD_MOBS) do
+            Add("clear", Waypoint, "MONSTERS " .. (#Wp.MOBS + Number))
+        end
+    end
+
+    Add("miniboss", Wp.MINIBOSS, "MINIBOSS")
+
+    if Loot then
+        for _, Waypoint in ipairs(Wp.BOXES_AFTER_MINIBOSS) do
+            AddBox(Waypoint)
+        end
+    end
+
+    Add("boss", Wp.BOSS, "BOSS")
+    return Route
+end
+
+--// The highest waypoint number a route in the dungeon uses.
+function Core.MaxWaypoint(Route)
+    local Max = 0
+
+    for _, Step in ipairs(Route) do
+        Max = math.max(Max, Step.Waypoint)
+    end
+
+    return Max
+end
+
+--// Whether a fight step is done. F = { Arrived, NearCount, Quiet (seconds
+--// nothing was near), Waited (seconds since arriving), SawMajor }.
+function Core.IsStepDone(Kind, F, Cfg)
+    if Kind == "boss" or Kind == "box" or not F.Arrived or F.NearCount > 0 then
+        return false
+    end
+
+    if Kind == "miniboss" then
+        return (F.SawMajor and F.Quiet >= Cfg.DUNGEON_ROUTE_QUIET) or F.Waited >= Cfg.DUNGEON_ROUTE_MAJOR_WAIT
+    end
+
+    return F.Quiet >= Cfg.DUNGEON_ROUTE_QUIET
+end
+
+local function Normalize(Name)
+    return (string.gsub(string.lower(Name), "[%s_%-]", ""))
+end
+
+--// How many of the card Name are counted in Cards (card name -> count),
+--// whatever the case or spacing of the name.
+function Core.CountCard(Cards, Name)
+    local Wanted, Count = Normalize(Name), 0
+
+    for Card, Number in pairs(Cards) do
+        if string.find(Normalize(Card), Wanted, 1, true) then
+            Count += Number
+        end
+    end
+
+    return Count
+end
+
+return {
+    Name = "DungeonRoute",
+    Dependencies = {"Config", "Settings", "DungeonWaypoints", "DungeonTargets", "SafeMove"},
+    Core = Core,
+
+    Start = function(Context)
+        local Config = Context.Config
+        local Settings = Context.Settings
+        local DungeonWaypoints = Context.DungeonWaypoints
+        local DungeonTargets = Context.DungeonTargets
+        local SafeMove = Context.SafeMove
+        local TargetCore = DungeonTargets.Core
+
+        local Data = Settings.Data
+        local DungeonRoute = { Name = "DungeonRoute", Core = Core, S = {} }
+        local S = DungeonRoute.S
+
+        local function Log(Text)
+            print("[Route] " .. Text)
+        end
+
+        local function Mode()
+            return Data.DungeonMode or "easy"
+        end
+
+        local function Build()
+            --// Box steps always: skipped while COLLECT BOXES is off, so
+            --// switching it mid-run does not start the route over.
+            return Core.BuildRoute(Mode(), true, Config.DUNGEON_ROUTE_WAYPOINTS)
+        end
+
+        local function WitchCards()
+            return Core.CountCard(Data.Cards, Config.DUNGEON_CARD_NAME)
+        end
+
+        --// The route can run: every waypoint it uses is set.
+        function DungeonRoute.IsActive()
+            local Needed = Core.MaxWaypoint(Build())
+            local Has = DungeonWaypoints.Count()
+            local Ready = Has >= Needed
+
+            if not Ready and S.MissingLogged ~= Has then
+                S.MissingLogged = Has
+                Log(string.format("Only %d waypoints set, the route needs %d: looking for rooms instead", Has, Needed))
+            end
+
+            return Ready
+        end
+
+        local function StartStep(Index)
+            S.Index = Index
+            S.Arrived, S.ArrivedAt, S.QuietSince = false, nil, nil
+            S.SawMajor, S.Blocked = false, 0
+
+            local Step = S.Route[Index]
+
+            if Step then
+                Log(string.format("Step %d/%d: %s (waypoint %d)", Index, #S.Route, Step.Label, Step.Waypoint))
+            end
+        end
+
+        --// A new run: the route from its first step.
+        function DungeonRoute.Reset()
+            S.Route = Build()
+            S.CardBase = WitchCards()
+            S.CardCheckSince, S.GotCard, S.Leaving = nil, false, false
+            Log(string.format("Mode %s: %d steps", Mode(), #S.Route))
+            StartStep(1)
+        end
+
+        --// Card farm got the card: stop after the boss, not Replay.
+        function DungeonRoute.StopAtEnd()
+            return Mode() == "card" and S.GotCard == true
+        end
+
+        local function Advance(Why)
+            local Step = S.Route[S.Index]
+            Log(string.format("%s done%s", Step and Step.Label or "?", Why and (": " .. Why) or ""))
+
+            if Step and Step.Kind == "miniboss" and Mode() == "card" then
+                S.CardCheckSince = os.clock()
+                Log("Looking for the " .. Config.DUNGEON_CARD_NAME .. " card")
+            end
+
+            StartStep(S.Index + 1)
+        end
+
+        --// Card farm, right after the miniboss: true while it still waits.
+        local function CheckCard(Driver)
+            if not S.CardCheckSince then
+                return false
+            end
+
+            if WitchCards() > S.CardBase then
+                Log("Got the " .. Config.DUNGEON_CARD_NAME .. " card: finishing this run, then stopping")
+                S.CardCheckSince, S.GotCard = nil, true
+                return false
+            end
+
+            if os.clock() - S.CardCheckSince < Config.DUNGEON_CARD_WAIT then
+                Driver.Wait("LOOKING FOR THE " .. string.upper(Config.DUNGEON_CARD_NAME) .. " CARD")
+                return true
+            end
+
+            Log("No " .. Config.DUNGEON_CARD_NAME .. " card: leaving to enter again")
+            S.CardCheckSince, S.Leaving = nil, true
+            return false
+        end
+
+        --// What the step fights: anything near its waypoint or close and in
+        --// sight, and at the miniboss's and boss's steps the bosses
+        --// wherever they are (a big room).
+        local function Near(Targets, Point, Kind)
+            local List = {}
+            local AnyMajor = Kind == "miniboss" or Kind == "boss"
+            --// Monsters come before the pillars: a pillar near a monster
+            --// or box step waits for its own step.
+            local NoPillar = Kind == "clear" or Kind == "box"
+
+            for _, Target in ipairs(Targets) do
+                local Gap = (Vector3.new(Target.X, Target.Y, Target.Z) - Point).Magnitude
+                local Wanted = Gap <= Config.DUNGEON_ROUTE_RADIUS or Target.Visible or (AnyMajor and Target.Kind == "major")
+                Wanted = Wanted and not (NoPillar and Target.Kind == "pillar")
+
+                if not Target.Skipped and Wanted then
+                    table.insert(List, Target)
+                end
+            end
+
+            return List
+        end
+
+        local function FlyToWaypoint(Driver, Step, Point)
+            local Result, Why = Driver.FlyTo(Point, Step.Label .. " (WP " .. Step.Waypoint .. ")")
+
+            if Result == "arrived" then
+                S.Arrived, S.ArrivedAt = true, os.clock()
+                S.QuietSince = S.QuietSince or os.clock()
+                Log("At waypoint " .. Step.Waypoint)
+            elseif Result == "blocked" and Why ~= "no character" then
+                S.Blocked += 1
+
+                if S.Blocked >= Config.DUNGEON_ROUTE_BLOCKED_SKIP then
+                    Advance("waypoint " .. Step.Waypoint .. " unreachable (" .. tostring(Why) .. "), skipped")
+                end
+            end
+        end
+
+        local function BoxStep(Driver, Step, Point, Position)
+            local Box = DungeonTargets.FindLoot(Point, Driver.CanTryPrompt, Config.DUNGEON_ROUTE_BOX_RADIUS)
+
+            if Box then
+                return Driver.UsePrompt(Box, Position, "COLLECTING " .. Step.Label)
+            end
+
+            if os.clock() - S.ArrivedAt < Config.DUNGEON_ROUTE_BOX_WAIT then
+                return Driver.Wait("LOOKING FOR " .. Step.Label)
+            end
+
+            Advance("no box left there")
+        end
+
+        --// One step of the route. Driver: AutoDungeon's Fight, UsePrompt,
+        --// OpenDoor, FlyTo, Wait, Leave, CanTryPrompt, CurrentModel, PillarId.
+        function DungeonRoute.Step(Driver, Position, Targets, Hazards)
+            if S.Leaving then
+                return Driver.Leave()
+            end
+
+            if CheckCard(Driver) or S.Leaving then
+                return
+            end
+
+            local Step = S.Route[S.Index]
+
+            if not Step then
+                return Driver.Wait("ROUTE DONE")
+            end
+
+            local Waypoint = DungeonWaypoints.Get(Step.Waypoint)
+
+            if not Waypoint then
+                return Advance("waypoint " .. Step.Waypoint .. " is not set, skipped")
+            end
+
+            if Step.Kind == "box" and not Data.DungeonLoot then
+                return Advance("collect boxes is off")
+            end
+
+            local Point = Waypoint.Position
+            local Close = Near(Targets, Point, Step.Kind)
+
+            for _, Target in ipairs(Close) do
+                S.SawMajor = S.SawMajor or Target.Kind == "major"
+            end
+
+            local Picked = TargetCore.Pick(Close, { X = Position.X, Y = Position.Y, Z = Position.Z },
+                Driver.CurrentModel(), Config, Driver.PillarId())
+
+            if Picked then
+                S.QuietSince = nil
+                return Driver.Fight(Picked.Entry, Position, Hazards)
+            end
+
+            S.QuietSince = S.QuietSince or os.clock()
+
+            --// The boss door is on the way to the boss's waypoint.
+            local Door = Step.Kind == "boss" and DungeonTargets.FindDoor()
+
+            if Door then
+                return Driver.OpenDoor(Door, Position)
+            end
+
+            if not S.Arrived then
+                return FlyToWaypoint(Driver, Step, Point)
+            end
+
+            if Step.Kind == "box" then
+                return BoxStep(Driver, Step, Point, Position)
+            end
+
+            local Done = Core.IsStepDone(Step.Kind, {
+                Arrived = S.Arrived,
+                NearCount = #Close,
+                Quiet = os.clock() - S.QuietSince,
+                Waited = os.clock() - S.ArrivedAt,
+                SawMajor = S.SawMajor,
+            }, Config)
+
+            if Done then
+                return Advance(nil)
+            end
+
+            --// Stay on the waypoint while waiting for what spawns there.
+            SafeMove.StepToward(Point, Config.DUNGEON_ROOM_ARRIVE)
+            Driver.Wait("WAITING AT " .. Step.Label)
+        end
+
+        DungeonRoute.Reset()
+        return DungeonRoute
+    end,
+}
