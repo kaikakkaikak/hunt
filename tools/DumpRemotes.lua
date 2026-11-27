@@ -191,17 +191,31 @@ end
 if Env.__DumpRemotesHooked then
     Log("Logging the game's own FireServer / InvokeServer calls too")
 elseif type(hookmetamethod) == "function" and type(getnamecallmethod) == "function" then
+    --// A C closure where the executor can make one: a plain Lua function
+    --// as the metamethod breaks or gets caught in some games. Nothing in
+    --// it may throw outside pcall, or the game's own call fails with it.
+    local Wrap = type(newcclosure) == "function" and newcclosure or function(Fn)
+        return Fn
+    end
     local Original
-    Original = hookmetamethod(game, "__namecall", function(Self, ...)
+    Original = hookmetamethod(game, "__namecall", Wrap(function(Self, ...)
         local Method = getnamecallmethod()
 
-        if (Method == "FireServer" or Method == "InvokeServer")
-            and typeof(Self) == "Instance" and Wanted[Self.Name] and Env.__DumpRemotesLog then
-            pcall(Env.__DumpRemotesLog, Self, Method, ...)
+        if Method == "FireServer" or Method == "InvokeServer" then
+            local Logger = Env.__DumpRemotesLog
+
+            if Logger then
+                local Args = table.pack(...)
+                pcall(function()
+                    if typeof(Self) == "Instance" and Wanted[Self.Name] then
+                        Logger(Self, Method, table.unpack(Args, 1, Args.n))
+                    end
+                end)
+            end
         end
 
         return Original(Self, ...)
-    end)
+    end))
     Env.__DumpRemotesHooked = true
     Log("Logging the game's own FireServer / InvokeServer calls too")
 else

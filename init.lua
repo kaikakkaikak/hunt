@@ -4,7 +4,7 @@
 
 --// Bump on every push: shown on load and in the window title, so an old
 --// copy (cache, local files) is easy to spot.
-local VERSION = "0.22.6"
+local VERSION = "0.22.7"
 local TITLE = "AUTO HUNT v" .. VERSION
 
 --// Where features are read from: GitHub by default. Set
@@ -28,7 +28,6 @@ local MODULES = {
     "feature/Config.lua",
     --// Early, so the console panel has the load's output too.
     "feature/Console.lua",
-    "feature/RemoteLog.lua",
     "feature/Settings.lua",
     "feature/GuiClick.lua",
     "feature/ServerMemory.lua",
