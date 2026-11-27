@@ -235,6 +235,9 @@ return {
             },
             --// A step's targets: anything within this of its waypoint.
             DUNGEON_ROUTE_RADIUS = 45,
+            --// At the boss's step: the pillars the boss raises at half health
+            --// are broken before it, if within this of the boss's waypoint.
+            DUNGEON_ROUTE_BOSS_PILLAR_RADIUS = 150,
             --// A step is done once nothing near it was seen for this long
             --// after getting there (monsters spawn once someone arrives).
             DUNGEON_ROUTE_QUIET = 3,

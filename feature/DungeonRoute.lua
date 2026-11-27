@@ -92,6 +92,32 @@ function Core.IsStepDone(Kind, F, Cfg)
     return F.Quiet >= Cfg.DUNGEON_ROUTE_QUIET
 end
 
+--// Whether a step of Kind fights a target of TargetKind that is Gap studs
+--// from the step's waypoint (Visible: close to us and in sight):
+--//   * anything near the waypoint or close and in sight;
+--//   * at the miniboss's and boss's steps, the bosses wherever they are;
+--//   * at the boss's step, the pillars the boss raises at half health
+--//     anywhere in its room (DUNGEON_ROUTE_BOSS_PILLAR_RADIUS): Pick puts a
+--//     pillar before the boss, so it is broken first;
+--//   * never a pillar at a monster or box step: it waits for its own step.
+function Core.IsStepTarget(Kind, TargetKind, Gap, Visible, Cfg)
+    if TargetKind == "pillar" then
+        if Kind == "clear" or Kind == "box" then
+            return false
+        end
+
+        if Kind == "boss" and Gap <= Cfg.DUNGEON_ROUTE_BOSS_PILLAR_RADIUS then
+            return true
+        end
+    end
+
+    if TargetKind == "major" and (Kind == "miniboss" or Kind == "boss") then
+        return true
+    end
+
+    return Gap <= Cfg.DUNGEON_ROUTE_RADIUS or Visible == true
+end
+
 local function Normalize(Name)
     return (string.gsub(string.lower(Name), "[%s_%-]", ""))
 end
@@ -224,17 +250,11 @@ return {
         --// wherever they are (a big room).
         local function Near(Targets, Point, Kind)
             local List = {}
-            local AnyMajor = Kind == "miniboss" or Kind == "boss"
-            --// Monsters come before the pillars: a pillar near a monster
-            --// or box step waits for its own step.
-            local NoPillar = Kind == "clear" or Kind == "box"
 
             for _, Target in ipairs(Targets) do
                 local Gap = (Vector3.new(Target.X, Target.Y, Target.Z) - Point).Magnitude
-                local Wanted = Gap <= Config.DUNGEON_ROUTE_RADIUS or Target.Visible or (AnyMajor and Target.Kind == "major")
-                Wanted = Wanted and not (NoPillar and Target.Kind == "pillar")
 
-                if not Target.Skipped and Wanted then
+                if not Target.Skipped and Core.IsStepTarget(Kind, Target.Kind, Gap, Target.Visible, Config) then
                     table.insert(List, Target)
                 end
             end

@@ -1102,6 +1102,27 @@ Test("the boss step never ends by itself", function()
     Equal(RouteCore.IsStepDone("boss", { Arrived = true, NearCount = 0, Quiet = 999, Waited = 999, SawMajor = true }, Cfg), false, "boss")
 end)
 
+Test("the boss's pillars are fought across its room, before the boss", function()
+    local Far = Cfg.DUNGEON_ROUTE_RADIUS + 50
+    Truthy(RouteCore.IsStepTarget("boss", "pillar", Far, false, Cfg), "boss room pillar")
+    Equal(RouteCore.IsStepTarget("boss", "pillar", Cfg.DUNGEON_ROUTE_BOSS_PILLAR_RADIUS + 1, false, Cfg), false, "far away pillar")
+    Truthy(RouteCore.IsStepTarget("boss", "major", 999, false, Cfg), "boss anywhere")
+
+    local Targets = {
+        { Id = "boss", Kind = "major", X = 0, Y = 0, Z = 0 },
+        { Id = "pillar", Kind = "pillar", X = 80, Y = 0, Z = 0 },
+    }
+    Equal(TargetCore.Pick(Targets, { X = 5, Y = 0, Z = 0 }, "boss", Cfg, nil).Id, "pillar", "pillar before the boss")
+end)
+
+Test("monster and box steps leave pillars for later", function()
+    Equal(RouteCore.IsStepTarget("clear", "pillar", 1, true, Cfg), false, "clear")
+    Equal(RouteCore.IsStepTarget("box", "pillar", 1, true, Cfg), false, "box")
+    Truthy(RouteCore.IsStepTarget("pillar", "pillar", 1, false, Cfg), "pillar step")
+    Truthy(RouteCore.IsStepTarget("clear", "mob", 1, false, Cfg), "monster near")
+    Equal(RouteCore.IsStepTarget("clear", "mob", 999, false, Cfg), false, "monster far")
+end)
+
 Test("cards are counted whatever the name's case and spacing", function()
     Equal(RouteCore.CountCard({ ["Potion Witch"] = 1, ["potion_witch"] = 2, ["Brown Bear"] = 4 }, "Potion Witch"), 3, "count")
     Equal(RouteCore.CountCard({}, "Potion Witch"), 0, "none")
