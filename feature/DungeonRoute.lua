@@ -110,9 +110,20 @@ function Core.MaxWaypoint(Route)
 end
 
 --// Whether a fight step is done. F = { Arrived, NearCount, Quiet (seconds
---// nothing was near), Waited (seconds since arriving), SawMajor }.
+--// nothing was near), Waited (seconds since arriving), SawMajor,
+--// PillarsLeft (pillars standing near a pillar step's waypoint, even one
+--// left alone for now because it could not be reached) }.
 function Core.IsStepDone(Kind, F, Cfg)
-    if Kind == "boss" or Kind == "box" or not F.Arrived or F.NearCount > 0 then
+    if Kind == "boss" or Kind == "box" or not F.Arrived then
+        return false
+    end
+
+    --// A pillar step ends with its pillar broken, or after PILLAR_WAIT.
+    if Kind == "pillar" and (F.PillarsLeft or 0) > 0 then
+        return F.Waited >= Cfg.DUNGEON_ROUTE_PILLAR_WAIT
+    end
+
+    if F.NearCount > 0 then
         return false
     end
 
@@ -135,6 +146,10 @@ function Core.IsStepTarget(Kind, TargetKind, Gap, Visible, Cfg)
     if TargetKind == "pillar" then
         if Kind == "clear" or Kind == "box" then
             return false
+        end
+
+        if Kind == "pillar" and Gap <= Cfg.DUNGEON_ROUTE_PILLAR_RADIUS then
+            return true
         end
 
         if Kind == "boss" and Gap <= Cfg.DUNGEON_ROUTE_BOSS_PILLAR_RADIUS then
@@ -296,6 +311,42 @@ return {
             return List
         end
 
+        --// Standing pillars within PILLAR_RADIUS of Point, skipped or not.
+        local function PillarsNear(Targets, Point)
+            local Count = 0
+
+            for _, Target in ipairs(Targets) do
+                if Target.Kind == "pillar"
+                    and (Vector3.new(Target.X, Target.Y, Target.Z) - Point).Magnitude <= Config.DUNGEON_ROUTE_PILLAR_RADIUS then
+                    Count += 1
+                end
+            end
+
+            return Count
+        end
+
+        --// Once per pillar step: the pillars the scan sees, to tell a
+        --// pillar too far from its waypoint from one not found at all.
+        local function LogPillars(Step, Targets, Point)
+            if S.PillarsLogged == S.Index then
+                return
+            end
+
+            S.PillarsLogged = S.Index
+            local Lines = {}
+
+            for _, Target in ipairs(Targets) do
+                if Target.Kind == "pillar" then
+                    local Gap = (Vector3.new(Target.X, Target.Y, Target.Z) - Point).Magnitude
+                    table.insert(Lines, string.format("%s %d studs%s", Target.Entry.Model:GetFullName(), math.floor(Gap),
+                        Target.Skipped and " (skipped for now)" or ""))
+                end
+            end
+
+            Log(string.format("%s: pillars from WP %d: %s", Step.Label, Step.Waypoint,
+                #Lines > 0 and table.concat(Lines, "; ") or "none in the scan (check DUNGEON_PILLAR_NAMES)"))
+        end
+
         local function FlyToWaypoint(Driver, Step, Point)
             local Result, Why = Driver.FlyTo(Point, Step.Label .. " (WP " .. Step.Waypoint .. ")")
 
@@ -438,16 +489,24 @@ return {
                 return BoxStep(Driver, Step, Point, Position)
             end
 
+            local PillarsLeft = 0
+
+            if Step.Kind == "pillar" then
+                LogPillars(Step, Targets, Point)
+                PillarsLeft = PillarsNear(Targets, Point)
+            end
+
             local Done = Core.IsStepDone(Step.Kind, {
                 Arrived = S.Arrived,
                 NearCount = #Close,
                 Quiet = os.clock() - S.QuietSince,
                 Waited = os.clock() - S.ArrivedAt,
                 SawMajor = S.SawMajor,
+                PillarsLeft = PillarsLeft,
             }, Config)
 
             if Done then
-                return Advance(nil)
+                return Advance(PillarsLeft > 0 and "pillar still standing after " .. Config.DUNGEON_ROUTE_PILLAR_WAIT .. "s, moving on" or nil)
             end
 
             --// Stay on the waypoint while waiting for what spawns there.

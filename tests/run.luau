@@ -1145,6 +1145,18 @@ Test("after dying, back along the passed waypoints from the nearest one", functi
     Equal(table.concat(Path, ","), "1,2", "unset left out")
 end)
 
+Test("a pillar step finds its pillar further out and waits for it to break", function()
+    local Far = Cfg.DUNGEON_ROUTE_RADIUS + 20
+    Truthy(RouteCore.IsStepTarget("pillar", "pillar", Far, false, Cfg), "pillar past the monster radius")
+    Equal(RouteCore.IsStepTarget("pillar", "pillar", Cfg.DUNGEON_ROUTE_PILLAR_RADIUS + 1, false, Cfg), false, "too far")
+
+    local Standing = { Arrived = true, NearCount = 0, Quiet = 99, Waited = 10, PillarsLeft = 1 }
+    Equal(RouteCore.IsStepDone("pillar", Standing, Cfg), false, "pillar left alone for now still stands")
+    Standing.Waited = Cfg.DUNGEON_ROUTE_PILLAR_WAIT
+    Truthy(RouteCore.IsStepDone("pillar", Standing, Cfg), "given up after the wait")
+    Truthy(RouteCore.IsStepDone("pillar", { Arrived = true, NearCount = 0, Quiet = 99, Waited = 10, PillarsLeft = 0 }, Cfg), "broken")
+end)
+
 Test("cards are counted whatever the name's case and spacing", function()
     Equal(RouteCore.CountCard({ ["Potion Witch"] = 1, ["potion_witch"] = 2, ["Brown Bear"] = 4 }, "Potion Witch"), 3, "count")
     Equal(RouteCore.CountCard({}, "Potion Witch"), 0, "none")
