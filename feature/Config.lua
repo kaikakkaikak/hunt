@@ -303,7 +303,7 @@ return {
             --// Flying: WalkSpeed times this, this far above standing height,
             --// in legs of at most DUNGEON_STEP_STUDS. The wall check sweeps a
             --// box this size (X, Y, Z studs).
-            DUNGEON_SPEED_MULTIPLIER = 2.7,
+            DUNGEON_SPEED_MULTIPLIER = 4,
             DUNGEON_HOVER_OFFSET = 1.5,
             DUNGEON_STEP_STUDS = 14,
             DUNGEON_SWEEP_SIZE = { 2.5, 4, 2.5 },

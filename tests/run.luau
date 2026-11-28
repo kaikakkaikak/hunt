@@ -511,7 +511,7 @@ end
 
 Test("flying speed is WalkSpeed times the multiplier", function()
     Near(MoveCore.TweenSeconds(36, 16, 1.8), 36 / 28.8, "seconds")
-    Equal(Cfg.DUNGEON_SPEED_MULTIPLIER, 2.7, "half again faster than 1.8")
+    Equal(Cfg.DUNGEON_SPEED_MULTIPLIER, 4, "faster than 2.7")
     Near(MoveCore.TweenSeconds(10, 0, 1.8), 10, "never below 1 stud/s")
 end)
 
