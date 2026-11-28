@@ -322,6 +322,16 @@ return {
             --// buttons are listed again.
             S.LeaveLogged = false
             S.LeavePresses = (S.LeavePresses or 0) + 1
+
+            --// The game's auto off before leaving: left on, it fights and
+            --// walks the character off on the next server, away from the gate.
+            if GameAuto:ReadState() == true then
+                GameAuto:ForceOff()
+            else
+                GameAuto:Disable()
+            end
+
+            Log("Game auto switched off before leaving")
             AutoHunt:QueueReload()
             SetStatus("PRESSING LEAVE DUNGEON (try " .. S.LeavePresses .. ")")
             Log("Leave: " .. Button:GetFullName() .. " via " .. tostring(GuiClick.Click(Button)))
