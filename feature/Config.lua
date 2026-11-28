@@ -105,6 +105,11 @@ return {
             HOP_RETRY_DELAY = 5,
             --// A teleport still not done after this is given up and retried.
             TELEPORT_TIMEOUT = 30,
+            --// After a teleport the script is loaded again: a load that fails
+            --// (a download right after joining) is tried this many times,
+            --// this many seconds apart.
+            RELOAD_TRIES = 5,
+            RELOAD_WAIT = 3,
 
             --// Server list: pages read per hop at most (100 servers each),
             --// stopping early once this many unvisited roomy servers are in.
@@ -235,6 +240,17 @@ return {
             },
             --// A step's targets: anything within this of its waypoint.
             DUNGEON_ROUTE_RADIUS = 45,
+            --// A monster step (1-5, 6-7) fights only what is within this of
+            --// its waypoint, and is done once none was there for
+            --// CLEAR_QUIET seconds after arriving.
+            DUNGEON_ROUTE_CLEAR_RADIUS = 30,
+            DUNGEON_ROUTE_CLEAR_QUIET = 1,
+            --// At the first pillar's waypoint: no pillar within this after
+            --// PILLAR_CHECK_WAIT seconds there (or none in the map at all):
+            --// the pillars and the hard monsters are skipped, straight to the
+            --// miniboss without stopping for monsters on the way.
+            DUNGEON_ROUTE_PILLAR_CHECK_RADIUS = 50,
+            DUNGEON_ROUTE_PILLAR_CHECK_WAIT = 1,
             --// A pillar step fights the pillars within this of its waypoint
             --// (a pillar is big and stands mid-room), and is not done while
             --// one stands there, for up to PILLAR_WAIT seconds.

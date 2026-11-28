@@ -1157,6 +1157,36 @@ Test("a pillar step finds its pillar further out and waits for it to break", fun
     Truthy(RouteCore.IsStepDone("pillar", { Arrived = true, NearCount = 0, Quiet = 99, Waited = 10, PillarsLeft = 0 }, Cfg), "broken")
 end)
 
+Test("a monster step looks for a second within its short radius, then goes on", function()
+    Truthy(RouteCore.IsStepTarget("clear", "mob", Cfg.DUNGEON_ROUTE_CLEAR_RADIUS, false, Cfg), "inside")
+    Equal(RouteCore.IsStepTarget("clear", "mob", Cfg.DUNGEON_ROUTE_CLEAR_RADIUS + 1, true, Cfg), false, "outside, even in sight")
+    local F = { Arrived = true, NearCount = 0, Quiet = Cfg.DUNGEON_ROUTE_CLEAR_QUIET, Waited = Cfg.DUNGEON_ROUTE_CLEAR_QUIET }
+    Truthy(RouteCore.IsStepDone("clear", F, Cfg), "done after the look")
+    F.Waited = 0
+    Equal(RouteCore.IsStepDone("clear", F, Cfg), false, "just arrived")
+end)
+
+Test("no pillar at the first pillar: straight to the miniboss, monsters ignored", function()
+    local Route = RouteCore.BuildRoute("hard", false, WP)
+    Truthy(Route[6].FirstPillar, "first pillar marked")
+    Equal(Route[7].FirstPillar, false, "second pillar not")
+    Equal(Route[RouteCore.MinibossAfter(Route, 6)].Kind, "miniboss", "jumps to the miniboss")
+    Truthy(RouteCore.NoPillars(false, true, Cfg.DUNGEON_ROUTE_PILLAR_CHECK_WAIT, Cfg), "none after the wait")
+    Equal(RouteCore.NoPillars(false, true, 0, Cfg), false, "just arrived")
+    Equal(RouteCore.NoPillars(false, false, 99, Cfg), false, "not there yet")
+    Equal(RouteCore.NoPillars(true, true, 99, Cfg), false, "pillar found")
+    Equal(RouteCore.IsStepTarget("miniboss", "mob", 1, true, Cfg, true), false, "rush: no monsters")
+    Truthy(RouteCore.IsStepTarget("miniboss", "major", 999, false, Cfg, true), "rush: the miniboss")
+end)
+
+Test("the queued reload sets the settings again on every try", function()
+    local Source = HuntCore.ReloadSource("resume", "memory", "loadstring(x)()", 5, 3)
+    Truthy(string.find(Source, "for Try = 1, 5 do", 1, true), "tries")
+    Truthy(string.find(Source, "getgenv().AutoHuntResume = Resume", 1, true), "resume in the loop")
+    Truthy(string.find(Source, "task.wait(3)", 1, true), "wait")
+    Truthy(luau.compile(Source), "compiles")
+end)
+
 Test("cards are counted whatever the name's case and spacing", function()
     Equal(RouteCore.CountCard({ ["Potion Witch"] = 1, ["potion_witch"] = 2, ["Brown Bear"] = 4 }, "Potion Witch"), 3, "count")
     Equal(RouteCore.CountCard({}, "Potion Witch"), 0, "none")

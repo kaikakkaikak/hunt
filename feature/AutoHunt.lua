@@ -44,6 +44,29 @@ function Core.NextDeadline(Deadline, Left, Now, Cap, Cfg)
     return Deadline
 end
 
+--// What queue_on_teleport runs on the next server: the settings and server
+--// memory, then Load (Context.ReloadSource). A load that fails (a download
+--// that did not go through right after the teleport) is run again, up to
+--// Tries times, Wait seconds apart; the settings are set again each time,
+--// since a load that got far enough has already used them up.
+function Core.ReloadSource(Resume, Memory, Load, Tries, Wait)
+    return string.format([[
+local Resume, Memory = %q, %q
+for Try = 1, %d do
+    getgenv().AutoHuntResume = Resume
+    getgenv().AutoHuntMemory = Memory
+    local Ok, Error = pcall(function()
+%s
+    end)
+    if Ok then
+        break
+    end
+    warn("[AutoHunt] Load " .. Try .. " failed: " .. tostring(Error))
+    task.wait(%d)
+end
+]], Resume, Memory, Tries, Load, Wait)
+end
+
 return {
     Name = "AutoHunt",
     Core = Core,
@@ -127,12 +150,8 @@ return {
                 return false
             end
 
-            local Source = string.format(
-                "getgenv().AutoHuntResume = %q\ngetgenv().AutoHuntMemory = %q\n%s",
-                Settings:Encode(),
-                ServerMemory:Encode(),
-                Context.ReloadSource
-            )
+            local Source = Core.ReloadSource(Settings:Encode(), ServerMemory:Encode(), Context.ReloadSource,
+                Config.RELOAD_TRIES, Config.RELOAD_WAIT)
             local Ok, Error = pcall(Queue, Source)
 
             if not Ok then

@@ -4,7 +4,7 @@
 
 --// Bump on every push: shown on load and in the window title, so an old
 --// copy (cache, local files) is easy to spot.
-local VERSION = "0.23.4"
+local VERSION = "0.24.0"
 local TITLE = "AUTO HUNT v" .. VERSION
 
 --// Where features are read from: GitHub by default. Set
@@ -20,8 +20,13 @@ local BRANCH = "master"
 local COMMIT_API = "https://api.github.com/repos/" .. REPO .. "/commits/" .. BRANCH
 local BASE = "https://raw.githubusercontent.com/" .. REPO .. "/refs/heads/" .. BRANCH .. "/"
 
---// A failed download is retried this many times before giving up.
-local FETCH_RETRIES = 2
+--// A failed download is retried this many times before giving up,
+--// FETCH_WAIT * try seconds apart (right after a teleport the first
+--// downloads can fail).
+local FETCH_RETRIES = 4
+local FETCH_WAIT = 1
+--// The branch's URL, tried when a file is not read from the commit's.
+local BRANCH_BASE = BASE
 
 --// Every feature, in start order (dependencies still start first).
 local MODULES = {
@@ -233,14 +238,8 @@ if not USE_LOCAL then
     end
 end
 
-local function fetchRemote(Path)
-    if BASE == "" then
-        return nil
-    end
-
-    local Url = BASE .. Path
-
-    for _ = 0, FETCH_RETRIES do
+local function fetchUrl(Url)
+    for Try = 0, FETCH_RETRIES do
         local Ok, Body = pcall(function()
             return game:HttpGet(Url, true)
         end)
@@ -248,9 +247,28 @@ local function fetchRemote(Path)
         if Ok and type(Body) == "string" and Body ~= "" and not string.find(Body, "^404: Not Found") then
             return Body
         end
+
+        if Try < FETCH_RETRIES then
+            task.wait(FETCH_WAIT * (Try + 1))
+        end
     end
 
     return nil
+end
+
+local function fetchRemote(Path)
+    if BASE == "" then
+        return nil
+    end
+
+    local Body = fetchUrl(BASE .. Path)
+
+    if not Body and BASE ~= BRANCH_BASE then
+        warn("[AutoHunt] Could not read " .. Path .. " from the commit, trying the branch")
+        Body = fetchUrl(BRANCH_BASE .. Path)
+    end
+
+    return Body
 end
 
 --// Shown on screen too: a load error otherwise only reaches the console.

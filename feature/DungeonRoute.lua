@@ -9,7 +9,10 @@
 --
 -- A step flies to its waypoint and fights what is near it (the same fight
 -- as before: AutoDungeon's), and is done once nothing near it has been
--- seen for DUNGEON_ROUTE_QUIET seconds after arriving. The boss's step
+-- seen for DUNGEON_ROUTE_QUIET seconds after arriving (a monster step: only
+-- within DUNGEON_ROUTE_CLEAR_RADIUS, for DUNGEON_ROUTE_CLEAR_QUIET). No
+-- pillar near the first pillar's waypoint: the pillars and the hard
+-- monsters are skipped, straight to the miniboss past any monsters. The boss's step
 -- opens the door on the way and is never done: the boss dying ends the run
 -- (AutoDungeon's end chest and Replay).
 --
@@ -47,6 +50,7 @@ function Core.BuildRoute(Mode, Loot, Wp)
 
     for Number, Waypoint in ipairs(Wp.PILLARS) do
         Add("pillar", Waypoint, "PILLAR " .. Number)
+        Route[#Route].FirstPillar = Number == 1
     end
 
     if Mode == "hard" then
@@ -98,6 +102,24 @@ function Core.ReturnPath(Route, Index, Points, From)
     return table.move(Passed, Start, #Passed, 1, {})
 end
 
+--// The miniboss's step after Index, or nil.
+function Core.MinibossAfter(Route, Index)
+    for StepIndex = Index + 1, #Route do
+        if Route[StepIndex].Kind == "miniboss" then
+            return StepIndex
+        end
+    end
+
+    return nil
+end
+
+--// At the first pillar's step: true once it is time to give up on the
+--// pillars (none within PILLAR_CHECK_RADIUS after PILLAR_CHECK_WAIT
+--// seconds there). Found: a pillar was seen there during the step.
+function Core.NoPillars(Found, Arrived, Waited, Cfg)
+    return not Found and Arrived and Waited >= Cfg.DUNGEON_ROUTE_PILLAR_CHECK_WAIT
+end
+
 --// The highest waypoint number a route in the dungeon uses.
 function Core.MaxWaypoint(Route)
     local Max = 0
@@ -131,6 +153,11 @@ function Core.IsStepDone(Kind, F, Cfg)
         return (F.SawMajor and F.Quiet >= Cfg.DUNGEON_ROUTE_QUIET) or F.Waited >= Cfg.DUNGEON_ROUTE_MAJOR_WAIT
     end
 
+    --// A monster step: a short look once there, then on.
+    if Kind == "clear" then
+        return F.Quiet >= Cfg.DUNGEON_ROUTE_CLEAR_QUIET and F.Waited >= Cfg.DUNGEON_ROUTE_CLEAR_QUIET
+    end
+
     return F.Quiet >= Cfg.DUNGEON_ROUTE_QUIET
 end
 
@@ -141,8 +168,10 @@ end
 --//   * at the boss's step, the pillars the boss raises at half health
 --//     anywhere in its room (DUNGEON_ROUTE_BOSS_PILLAR_RADIUS): Pick puts a
 --//     pillar before the boss, so it is broken first;
---//   * never a pillar at a monster or box step: it waits for its own step.
-function Core.IsStepTarget(Kind, TargetKind, Gap, Visible, Cfg)
+--//   * never a pillar at a monster or box step: it waits for its own step;
+--//   * at a monster step only what is within CLEAR_RADIUS of its waypoint;
+--//   * Rush (on the way to the miniboss, pillars skipped): no monsters.
+function Core.IsStepTarget(Kind, TargetKind, Gap, Visible, Cfg, Rush)
     if TargetKind == "pillar" then
         if Kind == "clear" or Kind == "box" then
             return false
@@ -159,6 +188,14 @@ function Core.IsStepTarget(Kind, TargetKind, Gap, Visible, Cfg)
 
     if TargetKind == "major" and (Kind == "miniboss" or Kind == "boss") then
         return true
+    end
+
+    if Rush then
+        return false
+    end
+
+    if Kind == "clear" then
+        return Gap <= Cfg.DUNGEON_ROUTE_CLEAR_RADIUS
     end
 
     return Gap <= Cfg.DUNGEON_ROUTE_RADIUS or Visible == true
@@ -237,6 +274,7 @@ return {
             S.Index = Index
             S.Arrived, S.ArrivedAt, S.QuietSince = false, nil, nil
             S.SawMajor, S.Blocked = false, 0
+            S.PillarFound, S.Rush = false, false
 
             local Step = S.Route[Index]
 
@@ -299,11 +337,12 @@ return {
         --// wherever they are (a big room).
         local function Near(Targets, Point, Kind)
             local List = {}
+            local Rush = S.Rush and not S.Arrived
 
             for _, Target in ipairs(Targets) do
                 local Gap = (Vector3.new(Target.X, Target.Y, Target.Z) - Point).Magnitude
 
-                if not Target.Skipped and Core.IsStepTarget(Kind, Target.Kind, Gap, Target.Visible, Config) then
+                if not Target.Skipped and Core.IsStepTarget(Kind, Target.Kind, Gap, Target.Visible, Config, Rush) then
                     table.insert(List, Target)
                 end
             end
@@ -311,13 +350,13 @@ return {
             return List
         end
 
-        --// Standing pillars within PILLAR_RADIUS of Point, skipped or not.
-        local function PillarsNear(Targets, Point)
+        --// Standing pillars within Radius of Point, skipped or not.
+        local function PillarsNear(Targets, Point, Radius)
             local Count = 0
 
             for _, Target in ipairs(Targets) do
                 if Target.Kind == "pillar"
-                    and (Vector3.new(Target.X, Target.Y, Target.Z) - Point).Magnitude <= Config.DUNGEON_ROUTE_PILLAR_RADIUS then
+                    and (Vector3.new(Target.X, Target.Y, Target.Z) - Point).Magnitude <= Radius then
                     Count += 1
                 end
             end
@@ -361,6 +400,36 @@ return {
                     Advance("waypoint " .. Step.Waypoint .. " unreachable (" .. tostring(Why) .. "), skipped")
                 end
             end
+        end
+
+        --// At the first pillar's waypoint: true once the pillars were given
+        --// up on and the route jumped to the miniboss.
+        local function SkipPillars(Step, Targets, Point)
+            if not Step.FirstPillar or S.PillarFound then
+                return false
+            end
+
+            if PillarsNear(Targets, Point, Config.DUNGEON_ROUTE_PILLAR_CHECK_RADIUS) > 0 then
+                S.PillarFound = true
+                return false
+            end
+
+            if not Core.NoPillars(false, S.Arrived, S.ArrivedAt and os.clock() - S.ArrivedAt or 0, Config) then
+                return false
+            end
+
+            local Miniboss = Core.MinibossAfter(S.Route, S.Index)
+
+            if not Miniboss then
+                return false
+            end
+
+            LogPillars(Step, Targets, Point)
+            Log(string.format("No pillar within %d studs of WP %d: straight to the miniboss",
+                Config.DUNGEON_ROUTE_PILLAR_CHECK_RADIUS, Step.Waypoint))
+            StartStep(Miniboss)
+            S.Rush = true
+            return true
         end
 
         local function BoxStep(Driver, Step, Point, Position)
@@ -458,6 +527,11 @@ return {
             end
 
             local Point = Waypoint.Position
+
+            if SkipPillars(Step, Targets, Point) then
+                return
+            end
+
             local Close = Near(Targets, Point, Step.Kind)
 
             for _, Target in ipairs(Close) do
@@ -493,7 +567,7 @@ return {
 
             if Step.Kind == "pillar" then
                 LogPillars(Step, Targets, Point)
-                PillarsLeft = PillarsNear(Targets, Point)
+                PillarsLeft = PillarsNear(Targets, Point, Config.DUNGEON_ROUTE_PILLAR_RADIUS)
             end
 
             local Done = Core.IsStepDone(Step.Kind, {
